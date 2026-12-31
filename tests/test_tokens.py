@@ -21,9 +21,25 @@ class TestHeuristicCounting:
 
     def test_chinese_char_cost(self) -> None:
         # CJK priced at 0.65 (calibrated against o200k_base): 10 chars -> 6.5 -> 6
-        # (Python's round() is banker's rounding, so 6.5 goes to 6, not 7.)
+        # (fsum gives the exact 6.5; Python's round() is banker's rounding,
+        # so a true .5 goes to the even neighbour, 6, not 7.)
         assert self.counter.count("中" * 10) == 6
         assert self.counter.count("中" * 20) == 13
+
+    def test_half_token_boundaries_are_version_stable(self) -> None:
+        """Counts on a .5 boundary must not depend on the Python version.
+
+        0.65 is binary-inexact. With plain ``sum()`` the accumulated error
+        landed on either side of .5 depending on the interpreter's summation
+        algorithm (3.12+ uses compensated summation), so "中" * 10 rounded
+        to 7 on 3.10/3.11 and 6 on 3.12/3.13. ``math.fsum`` is exact, so
+        every odd multiple of 10 CJK chars (a true .5) rounds to even.
+        """
+        for n in (10, 30, 50, 70):
+            # n * 65 / 100 is an exact .5 for odd n; round() is banker's
+            # rounding, so the result is the even neighbour (6, 20, 32, 46).
+            expected = round(n * 65 / 100)
+            assert self.counter.count("中" * n) == expected, n
 
     def test_ascii_cost(self) -> None:
         # 8 ASCII chars ~ 2 tokens (0.25 each)

@@ -14,6 +14,8 @@ leans conservative so chunk size limits hold even on tokens it cannot see.
 
 from __future__ import annotations
 
+import math
+
 
 def _char_token_cost(ch: str) -> float:
     """Estimated token cost of a single character.
@@ -134,4 +136,11 @@ class TokenCounter:
     def _heuristic(text: str) -> int:
         # A non-empty string is never 0 tokens: rounding "abc" (0.75)
         # down to 0 would make the token column meaningless for tiny chunks.
-        return max(1, round(sum(_char_token_cost(c) for c in text)))
+        #
+        # fsum, not sum: the per-character costs are binary inexact (0.65,
+        # 0.25, 0.1), and plain left-to-right accumulation lets the error
+        # land on either side of a .5 boundary depending on the Python
+        # version's sum() implementation (3.12 switched to compensated
+        # summation). "中" * 10 rounded to 7 on 3.10/3.11 and 6 on
+        # 3.12+. fsum is exact, so the count is the same everywhere.
+        return max(1, round(math.fsum(_char_token_cost(c) for c in text)))

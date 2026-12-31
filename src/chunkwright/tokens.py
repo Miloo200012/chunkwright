@@ -20,16 +20,14 @@ import math
 def _char_token_cost(ch: str) -> float:
     """Estimated token cost of a single character.
 
-    Calibrated against ``o200k_base`` on a mixed corpus (Chinese prose,
-    English prose, Python source, emoji). The CJK factor is 0.75: on
-    real Chinese prose o200k averages ~0.78 tokens per character
-    (ideographs ~0.95, CJK punctuation ~0.7–0.85, full-width forms ~0.87;
-    common two-character words merge and pull the mean down). 0.75 lands
-    within about −5% on prose and never over-estimates by more than a
-    few percent, which is the right bias for chunk budgeting. ASCII stays
-    at 0.25 (4 chars ≈ 1 token), which under-counts code by ~15% because
-    identifiers like ``def`` / ``return`` are single tokens — documented
-    as a known limitation.
+    Calibrated against ``o200k_base``. The CJK factor is 0.75, tuned for
+    the project's target document — Chinese prose carrying some English
+    terms — where it lands within about −5% (measured on the bundled
+    sample). It is a single factor for every CJK code point, so pure
+    Chinese prose without Latin text comes out 10–30% high (real
+    punctuation costs ~0.5, ideographs ~1.0), runs of isolated ideographs
+    about −50%, and source code about −45%. ASCII stays at 0.25
+    (4 chars ≈ 1 token). See README for the full measured table.
 
     Whitespace is checked *before* the CJK blocks because U+3000
     (ideographic space) is both ``isspace()`` and inside the CJK symbols

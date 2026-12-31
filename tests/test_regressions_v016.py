@@ -190,10 +190,14 @@ def test_trailing_label_joins_previous_section(counter) -> None:
     assert _uncovered(doc, result.chunks) == 0
 
 
-def test_bodyless_headings_at_document_start_become_their_own_section(counter) -> None:
+def test_bodyless_headings_at_document_start_become_heading_path(counter) -> None:
+    """Same-level body-less titles at the top fold into the first real
+    section as its heading path (v0.1.9: they used to form an orphan
+    title-only chunk, contradicting the module docstring)."""
     doc = "#### A\n#### B\n正文内容。\n"
     result = MarkdownChunker(512, 50).chunk(doc, counter)
-    assert [c.heading for c in result.chunks] == ["#### A", "#### B"]
+    assert [c.heading for c in result.chunks] == ["#### A\n#### B"]
+    assert result.chunks[0].text.endswith("正文内容。\n")
     assert _uncovered(doc, result.chunks) == 0
 
 

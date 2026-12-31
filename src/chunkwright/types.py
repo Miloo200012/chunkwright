@@ -28,6 +28,12 @@ def _embeds_heading(text: str, heading: str) -> bool:
         if not text.startswith(line, pos):
             return False
         pos += len(line)
+        # The heading value is stripped, so the source line may carry
+        # trailing spaces / a tab ("# A  \n"). Skip them before the
+        # end-of-line check, or the match fails and the heading is
+        # prepended a second time (double context_text, inflated tokens).
+        while pos < len(text) and text[pos] in " \t":
+            pos += 1
         # The heading line must occupy a whole line of text: the next char
         # is a line break or end-of-text, not more of a longer line.
         if pos < len(text) and text[pos] not in "\r\n":

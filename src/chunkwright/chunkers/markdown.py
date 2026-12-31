@@ -9,10 +9,19 @@ grows unbounded; every sub-chunk keeps the section heading as context
 (``Chunk.heading``), which is what a RAG pipeline wants to embed alongside
 the body.
 
-A heading immediately followed by a deeper heading (no body of its own)
-is not emitted as an orphan chunk: it is prepended to the next section
-instead, so "## 2. Components" followed by "### 2.1 ..." keeps the parent
-title attached to its first child.
+A heading immediately followed by another heading (no body of its own)
+is not emitted as an orphan chunk: it is held and prepended to the next
+section that has a body, whatever that section's level, so "## 2.
+Components" followed by "### 2.1 ..." keeps the parent title attached to
+its first child, and a run of same-level titles at the top of a document
+becomes the heading path of the first real section. Only when the
+document *ends* with body-less headings (nothing follows to adopt them)
+do they form a title-only chunk, so the text is never dropped.
+
+A body-less heading that follows a section *and* is followed by a
+same-or-shallower heading is a trailing label of that previous section
+(e.g. "## See also" right before "# Next chapter"): the previous section
+is extended over it instead of inventing a child relationship.
 
 Setext headings (``===`` / ``---`` underlines) are not recognised; use
 ATX headings. The ``--strategy recursive`` fallback handles such files.
@@ -109,8 +118,8 @@ class MarkdownChunker(BaseChunker):
         #   (e.g. "## See also" followed by "# Next chapter"): extend the
         #   previous section over it instead of inventing a child
         #   relationship that does not exist. If there is no previous
-        #   section it is dropped from the chunk list but its text stays
-        #   in the preamble range.
+        #   section it stays pending and becomes part of the next
+        #   section's heading path.
         sections: list[tuple[int, int, str]] = []
         i = 0
         n = len(matches)
@@ -131,19 +140,20 @@ class MarkdownChunker(BaseChunker):
 
             if not has_body:
                 # Trailing label: belongs to the previous section. Any
-                # pending parents queued for it are trailing labels too.
+                # pending parents queued for it are trailing labels too —
+                # their text lies between the previous section's end and
+                # this heading, so extending the range covers them.
                 if sections:
                     prev_start, _prev_end, prev_heading = sections[-1]
                     sections[-1] = (prev_start, end, prev_heading)
+                    pending = []
                 else:
-                    # Nothing before it to attach to. Keep the text as a
-                    # section of its own so it is not silently dropped;
-                    # a body-less heading at the very top is usually a
-                    # document title followed by a same-level subtitle.
-                    first = pending[0] if pending else m
-                    label = "\n".join(_heading_line(text, pm) for pm in [*pending, m])
-                    sections.append((first.start(), end, label))
-                pending = []
+                    # Nothing before it to attach to. Keep these headings
+                    # pending so they become the heading path of the next
+                    # section that has a body, instead of a chunk that is
+                    # nothing but a title. Flushed at the end of the loop
+                    # if no such section ever comes.
+                    pending = [*pending, m]
                 i += 1
                 continue
 
@@ -155,6 +165,15 @@ class MarkdownChunker(BaseChunker):
             pending = []
             sections.append((full_start, end, heading))
             i += 1
+
+        if pending:
+            # The document ends with body-less headings and no section
+            # followed to adopt them. Emit them as a section of their own
+            # rather than drop the text; this is the one shape that still
+            # yields a title-only chunk.
+            first = pending[0]
+            label = "\n".join(_heading_line(text, pm) for pm in pending)
+            sections.append((first.start(), len(text), label))
 
         for start, end, heading in sections:
             self._emit(text, start, end, heading, chunks, counter)

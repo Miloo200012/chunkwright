@@ -551,7 +551,11 @@ def _json_for_inline_script(payload: dict) -> str:
     # the HTML tokenizer is case-insensitive for tag names.
     text = text.replace("</", "<\\/")
     text = text.replace("<!--", "<\\u0021--")
-    text = re.sub(r"<script", lambda _m: "<\\u0073cript", text, flags=re.IGNORECASE)
+    # Escape only the "<" and keep the matched text verbatim: the HTML
+    # tokenizer is case-insensitive for tag names, so "<SCRIPT" must be
+    # defused too, but the document must round-trip byte-for-byte — an
+    # earlier version lower-cased the "s" and silently rewrote the source.
+    text = re.sub(r"<script", lambda m: "\\u003c" + m.group(0)[1:], text, flags=re.IGNORECASE)
     text = text.replace("-->", "--\\u003e")
     return text
 

@@ -168,16 +168,18 @@ def test_cjk_rates_for_each_block() -> None:
 
 
 def test_chinese_prose_heuristic_error_is_small(counter) -> None:
-    """On real Chinese prose the heuristic must stay within -10% of o200k.
+    """On the target document type (Chinese prose with some English terms)
+    the heuristic stays within -10% of o200k.
 
     o200k_base on sample_zh gives 601 tokens (measured with tiktoken).
-    The 0.65 factor came in at -15.5%; 0.75 lands at -3.8%.
+    The 0.65 factor came in at -15.5%; 0.75 lands at -3.8%. The factor is
+    *not* validated on pure Chinese prose without Latin text, where it
+    over-counts by 10–30% — documented in README, see review-v8 #6.
     """
     doc = _sample()
     exact = 601
     got = counter.count(doc)
     assert abs(got - exact) <= exact * 0.10, f"{got} vs o200k {exact}"
-    assert got <= exact, "heuristic must not over-count prose"
 
 
 def test_ascii_run_is_unchanged(counter) -> None:

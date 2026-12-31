@@ -75,7 +75,13 @@ class RecursiveChunker(BaseChunker):
 
             start, end = pieces[i][0], pieces[j][1]
             piece = text[start:end]
-            if piece.strip():
+            # Skip a window that is a strict subset of the previous chunk
+            # (same end, later start): it adds nothing a RAG consumer does
+            # not already have, and it is what the look-back produces when
+            # a long piece crowds out the window. Same rule as ``sentence``.
+            prev = chunks[-1] if chunks else None
+            is_subset = prev is not None and end == prev.end and start > prev.start
+            if piece.strip() and not is_subset:
                 chunks.append(build_chunk(idx, piece, start, self.name, counter))
                 idx += 1
 

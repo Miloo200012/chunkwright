@@ -138,6 +138,9 @@ class SentenceChunker(BaseChunker):
         idx = 0
         i = 0
         n = len(units)
+        # Unit start offsets whose split has already been attempted, so a
+        # unit the ladder cannot cut is not retried on every pass.
+        split_tried: set[int] = set()
 
         while i < n:
             # Never start a window on whitespace-only units (see the
@@ -159,12 +162,49 @@ class SentenceChunker(BaseChunker):
             # sentences were already cut in _atomic_units; this catches
             # the (chunk_size/2, chunk_size] band that fits but crowds
             # out everything else.)
-            if j == i and self.overlap > 0 and units[i][1] - units[i][0] > self.overlap:
+            if (
+                j == i
+                and self.overlap > 0
+                and units[i][1] - units[i][0] > self.overlap
+                and units[i][0] not in split_tried
+            ):
+                split_tried.add(units[i][0])
                 sub_units = self._split_unit(text, units[i])
                 if len(sub_units) > 1:
                     units[i : i + 1] = sub_units
                     n = len(units)
                     continue
+
+            # The look-back can park the next window inside the previous
+            # chunk with no way out: the window reaches only as far as the
+            # previous end (so it would be a subset and be skipped), and
+            # the *next* unit is still a whole sentence too long to fit
+            # in what is left of the window. Every further step of the
+            # look-back lands in the same spot until it walks past the
+            # sentence, and the chunk after that starts with zero overlap.
+            # Cutting that blocking sentence lets the window extend past
+            # the previous end. Only a window no longer than ``overlap``
+            # qualifies: a longer one still has somewhere to go (the
+            # look-back will eventually reach a start from which the next
+            # sentence fits), and cutting there would only inflate the
+            # realised overlap.
+            if (
+                j + 1 < n
+                and self.overlap > 0
+                and chunks
+                and units[j][1] == chunks[-1].end
+                and units[j][1] - units[i][0] <= self.overlap
+                and units[j + 1][1] - units[j + 1][0] > self.overlap
+                and units[j + 1][0] not in split_tried
+            ):
+                split_tried.add(units[j + 1][0])
+                sub_units = self._split_unit(text, units[j + 1])
+                if len(sub_units) > 1:
+                    units[j + 1 : j + 2] = sub_units
+                    n = len(units)
+                    j = i
+                    while j + 1 < n and units[j + 1][1] - units[i][0] <= self.chunk_size:
+                        j += 1
 
             start_char, end_char = units[i][0], units[j][1]
             piece = text[start_char:end_char]
@@ -215,9 +255,11 @@ class SentenceChunker(BaseChunker):
     def _split_unit(self, text: str, unit: tuple[int, int]) -> list[tuple[int, int]]:
         """Cut one sentence unit on the clause ladder into sub-units.
 
-        Used when a single sentence fills the whole window and would
-        otherwise kill the overlap. The ladder is the recursive strategy's,
-        so the cut lands on clause punctuation (，、；) when present.
+        Used in two places where a whole sentence would otherwise kill
+        the overlap: when it alone fills the window, and when it is the
+        unit *blocking* a look-back window from reaching past the previous
+        chunk. The ladder is the recursive strategy's, so the cut lands on
+        clause punctuation (，、；) when present.
         Returns ``[unit]`` unchanged when the ladder cannot split it.
         """
         s, e = unit

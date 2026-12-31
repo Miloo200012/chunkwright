@@ -1,5 +1,9 @@
 # ChunkWright
 
+[![CI](https://github.com/Miloo200012/chunkwright/actions/workflows/ci.yml/badge.svg)](https://github.com/Miloo200012/chunkwright/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+
 **Chinese-first document chunking visualizer for RAG pipelines.**
 
 一条命令切分文档，生成自包含 HTML 报告 —— 看清每个 chunk 的边界、重叠与 token 分布。

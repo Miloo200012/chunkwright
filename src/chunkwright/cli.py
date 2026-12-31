@@ -86,11 +86,31 @@ def run(
         console.print("[red]文档为空。[/red]")
         raise typer.Exit(code=1)
 
-    selected = strategies or list_strategies()
-    for name in selected:
+    # Normalise strategy names (lower-case, trimmed) and drop duplicates
+    # so `-s Fixed -s FIXED` runs once instead of producing two identical
+    # tabs in the report.
+    selected: list[str] = []
+    for raw in strategies or list_strategies():
+        name = raw.strip().lower()
         if name not in list_strategies():
-            console.print(f"[red]未知策略 '{name}'。可用：{', '.join(list_strategies())}[/red]")
+            console.print(f"[red]未知策略 '{raw}'。可用：{', '.join(list_strategies())}[/red]")
             raise typer.Exit(code=1)
+        if name not in selected:
+            selected.append(name)
+
+    # Reject when some existing ancestor of the target is a file (e.g.
+    # --report somefile/sub/r.html). A merely missing parent is fine:
+    # write_report creates it.
+    ancestor = report.parent
+    while not ancestor.exists():
+        ancestor = ancestor.parent
+    if not ancestor.is_dir():
+        console.print(
+            f"[red]无法写入报告：{ancestor}[/red]\n"
+            "[yellow]父路径中有一段是文件而不是目录，"
+            "请用 --report 指定一个 .html 文件路径。[/yellow]"
+        )
+        raise typer.Exit(code=1)
 
     counter = TokenCounter()
     labels = describe_strategies()
@@ -123,15 +143,26 @@ def run(
     table.add_column("平均 token", justify="right")
     table.add_column("最大 token", justify="right")
     table.add_column("重复率", justify="right")
+    table.add_column("实际重叠", justify="right")
     for r in results:
         total_chars = sum(c.char_length for c in r.chunks)
         dup_ratio = r.duplicated_chars / total_chars if total_chars else 0.0
+        overlaps = [
+            max(0, r.chunks[k - 1].end - r.chunks[k].start) for k in range(1, len(r.chunks))
+        ]
+        if not overlaps:
+            overlap_cell = "—"
+        elif min(overlaps) == max(overlaps):
+            overlap_cell = f"{min(overlaps)}"
+        else:
+            overlap_cell = f"{min(overlaps)}–{max(overlaps)}"
         table.add_row(
             r.name,
             str(r.chunk_count),
             f"{r.avg_tokens:.1f}",
             str(r.max_tokens),
             f"{dup_ratio * 100:.1f}%",
+            overlap_cell,
         )
     console.print(table)
     console.print(f"[green]报告已生成：[/green]{report}")
@@ -148,7 +179,8 @@ def run(
     if open_report:
         import webbrowser
 
-        webbrowser.open(report.resolve().as_uri())
+        if not webbrowser.open(report.resolve().as_uri()):
+            console.print(f"[yellow]无法自动打开浏览器，请手动打开：[/yellow]{report.resolve()}")
 
 
 @app.command("strategies")

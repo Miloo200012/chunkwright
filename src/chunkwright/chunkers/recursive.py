@@ -21,7 +21,10 @@ from chunkwright.chunkers.base import BaseChunker
 from chunkwright.tokens import TokenCounter
 from chunkwright.types import Chunk, StrategyResult, build_chunk
 
-# Separator ladder, Chinese-first priority order.
+# Separator ladder, Chinese-first priority order. NBSP / ideographic space
+# are explicit rungs so English pasted from a web page or Word document
+# (where regular spaces are often replaced) is still cut at word
+# boundaries instead of mid-word.
 _SEPARATORS: list[str] = [
     "\n\n",  # paragraph
     "\n",  # hard newline
@@ -34,6 +37,8 @@ _SEPARATORS: list[str] = [
     "、",
     ". ",  # ASCII sentence end
     " ",  # word
+    "\u00a0",  # NBSP
+    "\u3000",  # ideographic space
 ]
 
 

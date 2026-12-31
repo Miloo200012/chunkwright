@@ -14,6 +14,12 @@ class BaseChunker(ABC):
     name: str = "base"
 
     def __init__(self, chunk_size: int = 512, overlap: int = 50) -> None:
+        # bool is a subclass of int: reject it explicitly so True/False
+        # are not silently accepted as 1/0.
+        for name, value in (("chunk_size", chunk_size), ("overlap", overlap)):
+            if isinstance(value, bool) or not isinstance(value, int):
+                msg = f"{name} must be an int, got {type(value).__name__}({value!r})"
+                raise TypeError(msg)
         if chunk_size <= 0:
             msg = f"chunk_size must be positive, got {chunk_size}"
             raise ValueError(msg)

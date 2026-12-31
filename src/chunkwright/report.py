@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -265,6 +266,9 @@ function renderStats() {
     ["平均 token/chunk", s.avg_tokens.toFixed(1), ""],
     ["最大 chunk", fmtInt(s.max_tokens), "tokens"],
     ["重复率", (s.duplicated_ratio * 100).toFixed(1) + "%", "由重叠导致"],
+    ["实际重叠", s.overlap_min === s.overlap_max
+        ? fmtInt(s.overlap_min)
+        : fmtInt(s.overlap_min) + " – " + fmtInt(s.overlap_max), "字符，min–max"],
   ];
   items.forEach(([k, v, note]) => {
     const box = el("div", "stat");
@@ -322,6 +326,10 @@ function showPanel(seg) {
   ];
   if (first.heading) {
     rows.splice(1, 0, ["所属标题", first.heading.replace(/\\n+/g, " › ")]);
+  }
+  if (seg.overlap && seg.chunks.length >= 2) {
+    const a = s.chunks[seg.chunks[0]], b = s.chunks[seg.chunks[1]];
+    rows.splice(rows.length - 1, 0, ["重叠字符", fmtInt(a.end - b.start)]);
   }
   rows.forEach(([k, v]) => {
     const r = el("div", "row");
@@ -417,6 +425,13 @@ def _strategy_payload(result: StrategyResult, label: str, doc_len: int | None = 
     ]
     duplicated = result.duplicated_chars
     total = sum(c["char_length"] for c in chunks)
+    # Realised overlap between consecutive chunks (0 when disjoint). This
+    # is the number the user actually got, as opposed to the --overlap
+    # target, so the report can show both.
+    overlaps = [
+        max(0, result.chunks[k - 1].end - result.chunks[k].start)
+        for k in range(1, len(result.chunks))
+    ]
     return {
         "name": result.name,
         "label": label,
@@ -426,6 +441,9 @@ def _strategy_payload(result: StrategyResult, label: str, doc_len: int | None = 
         "max_tokens": result.max_tokens,
         "min_tokens": result.min_tokens,
         "duplicated_ratio": (duplicated / total) if total else 0.0,
+        "overlap_min": min(overlaps) if overlaps else 0,
+        "overlap_avg": (sum(overlaps) / len(overlaps)) if overlaps else 0.0,
+        "overlap_max": max(overlaps) if overlaps else 0,
         "chunks": chunks,
         "segments": _build_segments(result.chunks, doc_len),
     }
@@ -466,7 +484,9 @@ def render_report(
     # Labels flow into two sinks: the JSON blob (rendered via textContent in
     # JS, safe) and direct template interpolation (escaped with |e in the
     # template). Keep the raw value here.
-    strategies = [_strategy_payload(r, labels.get(r.name, r.name), len(document)) for r in results]
+    strategies = [
+        _strategy_payload(r, labels.get(r.name) or r.name, len(document)) for r in results
+    ]
     total_chunks = sum(s["chunk_count"] for s in strategies)
     token_method = results[0].token_method if results else "heuristic"
     params = params or ""
@@ -482,24 +502,49 @@ def render_report(
             seg["start"] = u16[seg["start"]]
             seg["end"] = u16[seg["end"]]
 
-    data_json = json.dumps(
-        {"document": document, "strategies": strategies},
-        ensure_ascii=False,
-    ).replace("</", "<\\/")
+    data_json = _json_for_inline_script({"document": document, "strategies": strategies})
 
     env = Environment(autoescape=False)
     template = env.from_string(_TEMPLATE)
     return template.render(
         doc_name=html.escape(doc_name),
         doc_chars=len(document),
-        token_method=token_method,
-        params=params,
+        token_method=html.escape(token_method),
+        params=html.escape(params),
         generated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
         strategies=strategies,
         total_chunks=total_chunks,
         version=__version__,
         data_json=data_json,
     )
+
+
+def _json_for_inline_script(payload: dict) -> str:
+    """Serialize ``payload`` for embedding inside a ``<script>`` element.
+
+    ``json.dumps`` alone is not enough: the HTML parser tokenises the
+    script body before JS ever sees it, so these byte sequences must be
+    neutralised or they can terminate the element early (``</script``) or,
+    worse, put the tokenizer into the *script-data-escaped* state so that
+    the real closing tag is swallowed and the page never boots:
+
+    - ``</``          → closes the element (already handled by callers)
+    - ``<!--``        → enters script-data-escaped state
+    - ``<script``     → inside that state, enters double-escaped state
+    - ``-->``         → exits the escaped state (paired with <!-- above)
+
+    Escaping the ``<`` as ``\\u003c`` keeps the JSON semantically identical
+    while making all four sequences invisible to the tokenizer.
+    """
+    text = json.dumps(payload, ensure_ascii=False)
+    # Order matters: generic "</" first, then comment/script openers, then
+    # the comment closer. "<script" is matched case-insensitively because
+    # the HTML tokenizer is case-insensitive for tag names.
+    text = text.replace("</", "<\\/")
+    text = text.replace("<!--", "<\\u0021--")
+    text = re.sub(r"<script", lambda _m: "<\\u0073cript", text, flags=re.IGNORECASE)
+    text = text.replace("-->", "--\\u003e")
+    return text
 
 
 def write_report(

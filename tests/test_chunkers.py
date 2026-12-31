@@ -27,8 +27,10 @@ class TestSentenceSplit:
         assert split_sentences("版本 v1.2 发布。") == ["版本 v1.2 发布。"]
 
     def test_ellipsis_kept(self) -> None:
+        # The ellipsis must stay attached to the preceding sentence and
+        # must NOT be treated as a boundary by itself.
         parts = split_sentences("等等……再说吧。")
-        assert "".join(parts) == "等等……再说吧。"
+        assert parts == ["等等……再说吧。"]
 
     def test_repeated_terminators(self) -> None:
         assert split_sentences("真的吗！！！") == ["真的吗！！！"]
@@ -109,18 +111,25 @@ class TestFixedChunker:
 
 
 class TestRecursiveChunker:
-    def test_respects_paragraphs(self, counter: TokenCounter) -> None:
-        text = "第一段。" * 5 + "\n\n" + "第二段。" * 5
-        chunker = get_chunker("recursive", chunk_size=30, overlap=0)
+    def test_prefers_paragraph_boundary_when_it_fits(self, counter: TokenCounter) -> None:
+        # A paragraph break inside the window must be the cut point, not
+        # a clause or character boundary. Greedy packing may still cross
+        # a paragraph when the whole text fits one chunk — so use a size
+        # that forces exactly one cut and check it lands on "\n\n".
+        text = "第一段。" * 5 + "\n\n" + "第二段。" * 5  # 20 + 2 + 20 = 42 chars
+        chunker = get_chunker("recursive", chunk_size=22, overlap=0)
         result = chunker.chunk(text, counter)
-        assert result.chunk_count >= 2
+        assert result.chunk_count == 2
+        assert result.chunks[0].text.endswith("\n\n")
+        assert result.chunks[1].text.startswith("第二段。")
 
     def test_no_chunk_exceeds_size_when_splittable(self, counter: TokenCounter) -> None:
         text = "句子内容。" * 60
         chunker = get_chunker("recursive", chunk_size=40, overlap=0)
         result = chunker.chunk(text, counter)
+        assert result.chunk_count > 1
         for c in result.chunks:
-            assert c.char_length <= 40 or "。" not in text
+            assert c.char_length <= 40
 
     def test_mixed_chinese_english(self, counter: TokenCounter) -> None:
         text = "这是English混排text内容。" * 20

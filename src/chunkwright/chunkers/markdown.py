@@ -63,9 +63,10 @@ def _heading_level(m: re.Match) -> int:
 
 
 def _heading_line(text: str, m: re.Match) -> str:
-    """The heading line itself, without its trailing newline."""
+    """The heading line itself, without its trailing newline or CR."""
     end = text.find("\n", m.start())
-    return text[m.start() :] if end == -1 else text[m.start() : end]
+    line = text[m.start() :] if end == -1 else text[m.start() : end]
+    return line.rstrip("\r")
 
 
 class MarkdownChunker(BaseChunker):
@@ -82,27 +83,24 @@ class MarkdownChunker(BaseChunker):
             return self._fallback(text, counter)
 
         chunks: list[Chunk] = []
-        idx = 0
 
-        # Preamble before the first heading is its own chunk (if non-empty).
+        # Preamble before the first heading: split like any other section
+        # when oversized (a long untitled intro must not become one giant
+        # chunk). No heading metadata applies here.
         if matches[0].start() > 0:
-            piece = text[: matches[0].start()]
-            if piece.strip():
-                chunks.append(build_chunk(idx, piece, 0, self.name, counter))
-                idx += 1
+            self._emit(text, 0, matches[0].start(), None, chunks, counter)
 
         # Build sections, folding a body-less heading into the next one.
         sections: list[tuple[int, int, str]] = []
         i = 0
         n = len(matches)
-        pending_prefix = ""  # heading lines of body-less parents
+        pending: list[re.Match] = []  # body-less parent heading matches
         while i < n:
             m = matches[i]
             start = m.start()
             end = matches[i + 1].start() if i + 1 < n else len(text)
             body_start = m.end()
             body = text[body_start:end]
-            heading = _heading_line(text, m)
             level = _heading_level(m)
 
             # Body-less: the next heading is deeper or equal level and only
@@ -111,41 +109,51 @@ class MarkdownChunker(BaseChunker):
             nxt = matches[i + 1] if i + 1 < n else None
             has_body = bool(body.strip())
             if not has_body and nxt is not None and _heading_level(nxt) >= level:
-                pending_prefix += text[start:end]
+                pending.append(m)
                 i += 1
                 continue
 
-            full_start = start - len(pending_prefix)
-            piece = text[full_start:end]
-            prefix_heading = (pending_prefix + heading).strip()
-            pending_prefix = ""
-            sections.append((full_start, end, prefix_heading))
+            full_start = pending[0].start() if pending else start
+            # Heading context: every folded parent line plus this heading,
+            # each stripped of line breaks / CR so the value is a clean
+            # newline-separated path regardless of CRLF vs LF input.
+            heading = "\n".join(_heading_line(text, pm) for pm in pending + [m])
+            pending = []
+            sections.append((full_start, end, heading))
             i += 1
 
         for start, end, heading in sections:
-            piece = text[start:end]
-            if not piece.strip():
-                continue
-            if len(piece) <= self.chunk_size:
-                chunks.append(build_chunk(idx, piece, start, self.name, counter, heading=heading))
-                idx += 1
-            else:
-                # Oversized section: split with recursive, keep offsets, and
-                # give every sub-chunk the heading as context.
-                sub = RecursiveChunker(self.chunk_size, self.overlap).chunk(piece, counter)
-                for c in sub.chunks:
-                    chunks.append(
-                        build_chunk(
-                            idx,
-                            c.text,
-                            start + c.start,
-                            self.name,
-                            counter,
-                            heading=heading,
-                        )
-                    )
-                    idx += 1
+            self._emit(text, start, end, heading, chunks, counter)
         return self._make_result(chunks, counter)
+
+    def _emit(
+        self,
+        text: str,
+        start: int,
+        end: int,
+        heading: str | None,
+        chunks: list[Chunk],
+        counter: TokenCounter,
+    ) -> None:
+        """Append one section (or its recursive sub-chunks) to ``chunks``.
+
+        Sections that fit ``chunk_size`` are emitted whole. Oversized
+        ones are split with the recursive strategy; every sub-chunk keeps
+        ``heading`` as context so a RAG consumer never loses the title.
+        """
+        piece = text[start:end]
+        if not piece.strip():
+            return
+        idx = len(chunks)
+        if len(piece) <= self.chunk_size:
+            chunks.append(build_chunk(idx, piece, start, self.name, counter, heading=heading))
+            return
+        sub = RecursiveChunker(self.chunk_size, self.overlap).chunk(piece, counter)
+        for c in sub.chunks:
+            chunks.append(
+                build_chunk(idx, c.text, start + c.start, self.name, counter, heading=heading)
+            )
+            idx += 1
 
     def _fallback(self, text: str, counter: TokenCounter) -> StrategyResult:
         sub = RecursiveChunker(self.chunk_size, self.overlap).chunk(text, counter)

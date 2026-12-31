@@ -119,4 +119,6 @@ class TokenCounter:
 
     @staticmethod
     def _heuristic(text: str) -> int:
-        return round(sum(_char_token_cost(c) for c in text))
+        # A non-empty string is never 0 tokens: rounding "abc" (0.75)
+        # down to 0 would make the token column meaningless for tiny chunks.
+        return max(1, round(sum(_char_token_cost(c) for c in text)))

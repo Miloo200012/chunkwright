@@ -53,7 +53,8 @@ Open `report.html` in a browser. You will see:
 
 - The source text with **chunk regions highlighted** and **overlap regions hatched**
 - A **strategy comparison table** (chunk count / avg tokens / max tokens / duplication ratio)
-- Hover any region to see which chunk it belongs to and its token count
+- A stats bar with **realised overlap** (min–max characters) next to the `--overlap` target you asked for
+- Hover any region to see which chunk it belongs to, its token count, its heading (markdown strategy) and, for hatched regions, the exact overlap in characters
 - Tabs at the top to switch between strategies
 
 Sample report: [`examples/demo-report.html`](examples/demo-report.html) — generated from `examples/sample_zh.md` with `--chunk-size 300 --overlap 20` (download and open locally; GitHub renders HTML as source).
@@ -99,9 +100,9 @@ chunkwright strategies
 
 Notes on the strategies:
 
-- On Chinese prose whose sentences are shorter than the chunk size, `recursive` and `sentence` often produce **identical** output — both end up packing whole sentences. They diverge on long unpunctuated runs, where `sentence` keeps sentence boundaries and `recursive` drops to clause/character splitting.
+- On Chinese prose whose sentences are shorter than `overlap × 2` (or `chunk_size / 4` when overlap is 0), `recursive` and `sentence` produce **identical** output — both end up packing whole sentences. Once a sentence exceeds that threshold, `sentence` pre-splits only the oversized sentence while `recursive` cuts at every clause marker (`，`, `、`, `；`), so the two diverge on ordinary prose, not just on unpunctuated OCR text.
 - `markdown` does **not** recognise Setext headings (`===` / `---` underlines). A file with only Setext headings falls back to `recursive` for the whole document.
-- `Chunk.heading` is metadata: `text`/`start`/`end` still point at the exact source span. Use `Chunk.context_text` to get heading + body as a RAG pipeline would embed it; `token_count` already includes the heading.
+- `Chunk.heading` is metadata: `text`/`start`/`end` still point at the exact source span. It is the heading line (or, when body-less parent headings were folded in, several heading lines joined with `\n` — same format for LF and CRLF input). Use `Chunk.context_text` to get heading + body as a RAG pipeline would embed it; `token_count` already includes the heading.
 
 ### Use as a library
 
@@ -181,7 +182,8 @@ chunkwright run examples/sample_zh.md --report report.html
 
 - 原文上**高亮出每个 chunk 的区域**，**重叠区域带斜纹标记**
 - **策略对比表**：chunk 数 / 平均 token / 最大 token / 重复率
-- 鼠标悬停任意区域，显示它属于哪个 chunk、token 数是多少
+- 统计栏显示**实际重叠**（min–max 字符数），紧挨着你设定的 `--overlap` 目标值
+- 鼠标悬停任意区域，显示它属于哪个 chunk、token 数、所属标题（markdown 策略），斜纹区还显示精确的重叠字符数
 - 顶部标签页随时切换策略
 
 示例报告：[`examples/demo-report.html`](examples/demo-report.html)（由 `examples/sample_zh.md` 以 `--chunk-size 300 --overlap 20` 生成；GitHub 会把 HTML 显示为源码，下载到本地打开即可看到效果）。
@@ -227,9 +229,9 @@ chunkwright strategies
 
 策略说明：
 
-- 中文散文的句子通常短于 chunk 大小，此时 `recursive` 和 `sentence` 经常产出**完全相同**的结果——两者都是在打包整句。只有在无标点长段上才会分化：`sentence` 保持句子边界，`recursive` 降到子句/字符切分。
+- 中文散文的句子若短于 `overlap × 2`（overlap 为 0 时是 `chunk_size / 4`），`recursive` 和 `sentence` 产出**完全相同**——两者都是在打包整句。一旦某句超过这个阈值，`sentence` 只预切那一句，而 `recursive` 在每个子句标记（`，`、`、`、`；`）处都切，所以二者在普通散文上就会分化，不只限于无标点的 OCR 文本。
 - `markdown` **不识别** Setext 标题（`===` / `---` 下划线）。只有 Setext 标题的文件会整体退回 `recursive`。
-- `Chunk.heading` 是元数据：`text`/`start`/`end` 仍指向原文精确区间。RAG 场景用 `Chunk.context_text` 拿到「标题 + 正文」；`token_count` 已包含标题开销。
+- `Chunk.heading` 是元数据：`text`/`start`/`end` 仍指向原文精确区间。它是标题行（折叠了无正文的父标题时，是多行标题用 `\n` 连接——LF 和 CRLF 输入格式一致）。RAG 场景用 `Chunk.context_text` 拿到「标题 + 正文」；`token_count` 已包含标题开销。
 
 ### 当库用
 

@@ -50,9 +50,44 @@ class TestHeuristicCounting:
 
 
 class TestExactCounting:
-    def test_tiktoken_activation(self) -> None:
-        counter = TokenCounter()  # prefer_exact=True by default
-        # tiktoken is installed as an extra in dev env
-        assert counter.method in ("tiktoken", "heuristic")
-        if counter.method == "tiktoken":
-            assert counter.count("hello world") > 0
+    def test_tiktoken_activation(self, monkeypatch) -> None:
+        # Force the tiktoken path by faking a loaded encoder, so the test
+        # is meaningful regardless of whether tiktoken is installed or
+        # reachable on this machine.
+        from chunkwright import tokens as tokens_mod
+
+        class _FakeEncoder:
+            def encode(self, text: str) -> list[int]:
+                return list(range(len(text)))  # 1 token per char
+
+        monkeypatch.setattr(tokens_mod, "_load_encoder", lambda: _FakeEncoder())
+        counter = TokenCounter()
+        assert counter.method == "tiktoken"
+        assert counter.count("hello") == 5
+
+    def test_heuristic_when_encoder_unavailable(self, monkeypatch) -> None:
+        from chunkwright import tokens as tokens_mod
+
+        monkeypatch.setattr(tokens_mod, "_load_encoder", lambda: None)
+        counter = TokenCounter()
+        assert counter.method == "heuristic"
+
+    def test_no_tiktoken_env_short_circuits_before_import(self, monkeypatch) -> None:
+        # With the env var set, the real loader must return None without
+        # ever touching tiktoken (which could hang on a restricted network).
+        import builtins
+
+        from chunkwright import tokens as tokens_mod
+
+        real_import = builtins.__import__
+
+        def _guard(name, *args, **kwargs):
+            if name == "tiktoken":
+                raise AssertionError("tiktoken must not be imported when CHUNKWRIGHT_NO_TIKTOKEN=1")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", _guard)
+        monkeypatch.setenv("CHUNKWRIGHT_NO_TIKTOKEN", "1")
+        tokens_mod._load_encoder.cache_clear()
+        assert tokens_mod._load_encoder() is None
+        tokens_mod._load_encoder.cache_clear()  # don't leak the cached None

@@ -65,10 +65,16 @@ def _heading_level(m: re.Match) -> int:
 
 
 def _heading_line(text: str, m: re.Match) -> str:
-    """The heading line itself, stripped of its line break, CR and trailing spaces."""
+    """The heading line itself, stripped of leading indent, CR and trailing spaces.
+
+    CommonMark allows up to three leading spaces before the hashes; they
+    are syntax, not content, so the metadata value drops them — otherwise
+    ``context_text`` would start with whitespace the source never meant
+    as part of the title.
+    """
     end = text.find("\n", m.start())
     line = text[m.start() :] if end == -1 else text[m.start() : end]
-    return line.rstrip()
+    return line.strip()
 
 
 class MarkdownChunker(BaseChunker):
@@ -92,7 +98,19 @@ class MarkdownChunker(BaseChunker):
         if matches[0].start() > 0:
             self._emit(text, 0, matches[0].start(), None, chunks, counter)
 
-        # Build sections, folding a body-less heading into the next one.
+        # Build sections. A heading with no body of its own is never
+        # emitted as a heading-only chunk; where it goes depends on what
+        # follows:
+        #
+        # - next heading is *deeper*  → it is a parent: fold it into the
+        #   next section (heading becomes "parent\nchild").
+        # - next heading is *same level or shallower*, or it is the last
+        #   heading → it is a trailing label of the *previous* section
+        #   (e.g. "## See also" followed by "# Next chapter"): extend the
+        #   previous section over it instead of inventing a child
+        #   relationship that does not exist. If there is no previous
+        #   section it is dropped from the chunk list but its text stays
+        #   in the preamble range.
         sections: list[tuple[int, int, str]] = []
         i = 0
         n = len(matches)
@@ -101,17 +119,31 @@ class MarkdownChunker(BaseChunker):
             m = matches[i]
             start = m.start()
             end = matches[i + 1].start() if i + 1 < n else len(text)
-            body_start = m.end()
-            body = text[body_start:end]
+            body = text[m.end() : end]
             level = _heading_level(m)
 
-            # Body-less: the next heading is deeper or equal level and only
-            # whitespace separates them. Attach this heading to the next
-            # section instead of emitting a heading-only chunk.
             nxt = matches[i + 1] if i + 1 < n else None
             has_body = bool(body.strip())
-            if not has_body and nxt is not None and _heading_level(nxt) >= level:
+            if not has_body and nxt is not None and _heading_level(nxt) > level:
                 pending.append(m)
+                i += 1
+                continue
+
+            if not has_body:
+                # Trailing label: belongs to the previous section. Any
+                # pending parents queued for it are trailing labels too.
+                if sections:
+                    prev_start, _prev_end, prev_heading = sections[-1]
+                    sections[-1] = (prev_start, end, prev_heading)
+                else:
+                    # Nothing before it to attach to. Keep the text as a
+                    # section of its own so it is not silently dropped;
+                    # a body-less heading at the very top is usually a
+                    # document title followed by a same-level subtitle.
+                    first = pending[0] if pending else m
+                    label = "\n".join(_heading_line(text, pm) for pm in [*pending, m])
+                    sections.append((first.start(), end, label))
+                pending = []
                 i += 1
                 continue
 
@@ -139,18 +171,32 @@ class MarkdownChunker(BaseChunker):
     ) -> None:
         """Append one section (or its recursive sub-chunks) to ``chunks``.
 
-        Sections that fit ``chunk_size`` are emitted whole. Oversized
-        ones are split with the recursive strategy; every sub-chunk keeps
-        ``heading`` as context so a RAG consumer never loses the title.
+        Sections whose *embeddable* text (heading + body) fits
+        ``chunk_size`` are emitted whole. Oversized ones are split with the
+        recursive strategy; every sub-chunk keeps ``heading`` as context so
+        a RAG consumer never loses the title. The split budget subtracts
+        the heading so that ``context_text`` of every sub-chunk — not just
+        the body — stays within ``chunk_size``: a 150-char heading on a
+        512 window would otherwise yield 660-char embeddings.
         """
         piece = text[start:end]
         if not piece.strip():
             return
         idx = len(chunks)
+        # A section emitted whole starts with its heading line, so its
+        # context_text == text and the full chunk_size is available.
         if len(piece) <= self.chunk_size:
             chunks.append(build_chunk(idx, piece, start, self.name, counter, heading=heading))
             return
-        sub = RecursiveChunker(self.chunk_size, self.overlap).chunk(piece, counter)
+        # Oversized: split with a budget that reserves room for the heading
+        # (plus the joining newline), because every sub-chunk after the
+        # first gets the heading prepended and its context_text must also
+        # honour chunk_size. A 150-char heading on a 512 window would
+        # otherwise yield 660-char embeddings.
+        overhead = len(heading) + 1 if heading else 0
+        budget = max(1, self.chunk_size - overhead)
+        sub_overlap = min(self.overlap, budget - 1) if budget > 1 else 0
+        sub = RecursiveChunker(budget, sub_overlap).chunk(piece, counter)
         for c in sub.chunks:
             chunks.append(
                 build_chunk(idx, c.text, start + c.start, self.name, counter, heading=heading)

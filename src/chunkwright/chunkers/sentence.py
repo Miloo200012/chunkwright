@@ -9,7 +9,8 @@ breaks on:
 - Abbreviations ("e.g.", "Node.js") — dot not followed by a real break
 - Closing quotes/brackets that trail the terminator (「你好。」) — the
   punctuation sits inside the quotes
-- Ellipses (……) and repeated terminators (！！！)
+- Ellipses (……) — treated as a pause, *not* a boundary, so "等等……再说吧"
+  stays one sentence; repeated terminators (！！！) are absorbed
 - Newlines, which usually indicate a boundary even without punctuation
 
 This module handles those cases with a small scanner.
@@ -25,7 +26,10 @@ from chunkwright.tokens import TokenCounter
 from chunkwright.types import Chunk, StrategyResult, build_chunk
 
 # Sentence-ending punctuation: CJK (incl. full-width ． U+FF0E) + ASCII,
-# excluding the ASCII dot (scanner handles it).
+# excluding the ASCII dot (scanner handles it). The ellipsis (… / ……)
+# is deliberately *not* a terminator: in Chinese prose it is more often
+# a pause inside a sentence ("等等……再说吧") than a sentence end, and
+# cutting there would break the "whole sentence" promise of this strategy.
 _TERMINATORS = "。．！？!?；;"
 _CLOSERS = "」』】）)》\u201d\u2019\"'"
 # Known abbreviations whose trailing dot is not a sentence boundary.
@@ -136,14 +140,41 @@ class SentenceChunker(BaseChunker):
         n = len(units)
 
         while i < n:
+            # Never start a window on whitespace-only units (see the
+            # matching rule in RecursiveChunker.chunk).
+            while i < n and i < n - 1 and not text[units[i][0] : units[i][1]].strip():
+                i += 1
+
             # Greedily pack units until chunk_size is reached.
             j = i
             while j + 1 < n and units[j + 1][1] - units[i][0] <= self.chunk_size:
                 j += 1
 
+            # A single unit filling the window (j == i) leaves the
+            # look-back below with nothing to walk back over: it would
+            # emit this sentence and start the next window after it with
+            # zero overlap. When that happens and the unit is a sentence
+            # we have not yet cut, cut it now on the clause ladder so the
+            # next round has pieces small enough to share. (Oversized
+            # sentences were already cut in _atomic_units; this catches
+            # the (chunk_size/2, chunk_size] band that fits but crowds
+            # out everything else.)
+            if j == i and self.overlap > 0 and units[i][1] - units[i][0] > self.overlap:
+                sub_units = self._split_unit(text, units[i])
+                if len(sub_units) > 1:
+                    units[i : i + 1] = sub_units
+                    n = len(units)
+                    continue
+
             start_char, end_char = units[i][0], units[j][1]
             piece = text[start_char:end_char]
-            if piece.strip():
+            # Skip a window that is a strict subset of the previous chunk
+            # (same end, later start): it adds nothing a RAG consumer does
+            # not already have, and it is what the look-back produces when
+            # a long unit crowds out the window.
+            prev = chunks[-1] if chunks else None
+            is_subset = prev is not None and end_char == prev.end and start_char > prev.start
+            if piece.strip() and not is_subset:
                 chunks.append(build_chunk(idx, piece, start_char, self.name, counter))
                 idx += 1
 
@@ -181,6 +212,21 @@ class SentenceChunker(BaseChunker):
 
         return self._make_result(chunks, counter)
 
+    def _split_unit(self, text: str, unit: tuple[int, int]) -> list[tuple[int, int]]:
+        """Cut one sentence unit on the clause ladder into sub-units.
+
+        Used when a single sentence fills the whole window and would
+        otherwise kill the overlap. The ladder is the recursive strategy's,
+        so the cut lands on clause punctuation (，、；) when present.
+        Returns ``[unit]`` unchanged when the ladder cannot split it.
+        """
+        s, e = unit
+        sub = RecursiveChunker(self.chunk_size, self.overlap)
+        pieces = sub._split_pieces(text[s:e])
+        if len(pieces) <= 1:
+            return [unit]
+        return [(s + ps, s + pe) for ps, pe in pieces]
+
     def _atomic_units(self, text: str) -> list[tuple[int, int]]:
         """Return (start, end) spans of sentence-level units.
 
@@ -201,7 +247,11 @@ class SentenceChunker(BaseChunker):
         packing breaks at arbitrary piece joins.
         """
         units: list[tuple[int, int]] = []
-        sub = RecursiveChunker(self.chunk_size, 0)
+        # Pass the real overlap so the ladder's piece target matches it:
+        # with overlap=0 the target would fall back to chunk_size // 4 and
+        # a punctuation-free run would be cut in 64-char slabs, far too
+        # coarse for the look-back to approach a small overlap target.
+        sub = RecursiveChunker(self.chunk_size, self.overlap)
         for s, e in _sentence_offsets(text, split_sentences(text)):
             if e - s <= self.chunk_size:
                 units.append((s, e))

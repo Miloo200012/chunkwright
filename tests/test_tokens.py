@@ -20,8 +20,10 @@ class TestHeuristicCounting:
         assert self.counter.count(zh) > self.counter.count(en)
 
     def test_chinese_char_cost(self) -> None:
-        # 10 CJK ideographs ~ 10 tokens
-        assert self.counter.count("中" * 10) == 10
+        # CJK priced at 0.65 (calibrated against o200k_base): 10 chars -> 6.5 -> 6
+        # (Python's round() is banker's rounding, so 6.5 goes to 6, not 7.)
+        assert self.counter.count("中" * 10) == 6
+        assert self.counter.count("中" * 20) == 13
 
     def test_ascii_cost(self) -> None:
         # 8 ASCII chars ~ 2 tokens (0.25 each)
@@ -29,19 +31,20 @@ class TestHeuristicCounting:
 
     def test_mixed_text(self) -> None:
         text = "Hello世界"
-        # 5 ASCII (1.25) + 2 CJK (2.0) = 3.25 -> 3
+        # 5 ASCII (1.25) + 2 CJK (1.3) = 2.55 -> 3
         assert self.counter.count(text) == 3
 
     def test_fullwidth_punctuation_counts(self) -> None:
-        assert self.counter.count("。") == 1
+        # Full-width punctuation is priced like CJK (0.65), never free.
+        assert self.counter.count("。" * 20) == 13
 
-    def test_kana_counts_as_one_token(self) -> None:
-        # Hiragana / Katakana now priced at 1.0, not 0.25 (ASCII fallback)
-        assert self.counter.count("これは") == 3
-        assert self.counter.count("カタカナ") == 4
+    def test_kana_priced_like_cjk(self) -> None:
+        # Hiragana / Katakana are CJK (0.65), not ASCII fallback (0.25)
+        assert self.counter.count("これは") == 2
+        assert self.counter.count("カタカナ") == 3
 
-    def test_bopomofo_counts_as_one_token(self) -> None:
-        assert self.counter.count("ㄅㄆ") == 2
+    def test_bopomofo_priced_like_cjk(self) -> None:
+        assert self.counter.count("ㄅㄆ") == 1
 
     def test_astral_chars_priced_higher(self) -> None:
         # Emoji / CJK Ext-B are astral (2 UTF-16 units), priced at 2.0
@@ -88,6 +91,47 @@ class TestExactCounting:
 
         monkeypatch.setattr(builtins, "__import__", _guard)
         monkeypatch.setenv("CHUNKWRIGHT_NO_TIKTOKEN", "1")
-        tokens_mod._load_encoder.cache_clear()
+        tokens_mod._encoder_cache.clear()
         assert tokens_mod._load_encoder() is None
-        tokens_mod._load_encoder.cache_clear()  # don't leak the cached None
+        assert "encoder" not in tokens_mod._encoder_cache
+
+    def test_failed_encoder_load_is_not_cached(self, monkeypatch) -> None:
+        """A timeout must not pin the heuristic for the process lifetime:
+        the next call retries and picks up the encoder once the
+        background download has finished."""
+        import sys
+        import types
+
+        from chunkwright import tokens as tokens_mod
+
+        class _FakeEncoder:
+            def encode(self, text: str) -> list[int]:
+                return list(range(len(text)))
+
+        # Fake tiktoken module whose get_encoding is instant.
+        fake_tiktoken = types.ModuleType("tiktoken")
+        fake_tiktoken.get_encoding = lambda _name: _FakeEncoder()
+        monkeypatch.setitem(sys.modules, "tiktoken", fake_tiktoken)
+        monkeypatch.delenv("CHUNKWRIGHT_NO_TIKTOKEN", raising=False)
+        tokens_mod._encoder_cache.clear()
+
+        # First call: simulate the worker still running after the join
+        # timeout -> loader returns None without caching it.
+        import threading
+
+        real_join = threading.Thread.join
+        monkeypatch.setattr(
+            threading.Thread, "join", lambda self, timeout=None: setattr(self, "_fake_alive", True)
+        )
+        monkeypatch.setattr(threading.Thread, "is_alive", lambda self: True)
+        assert tokens_mod._load_encoder() is None
+        assert "encoder" not in tokens_mod._encoder_cache, "None must not be cached"
+
+        # Second call: worker finishes in time -> encoder cached.
+        monkeypatch.setattr(threading.Thread, "join", real_join)
+        monkeypatch.setattr(threading.Thread, "is_alive", lambda self: False)
+        enc = tokens_mod._load_encoder()
+        assert isinstance(enc, _FakeEncoder)
+        assert "encoder" in tokens_mod._encoder_cache
+        # Third call: served from cache, no new thread.
+        assert tokens_mod._load_encoder() is enc

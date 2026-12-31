@@ -341,9 +341,10 @@ function showPanel(seg) {
     r.appendChild(el("span", null, v));
     panel.appendChild(r);
   });
-  const preview = first.text.length > 400
-    ? first.text.slice(0, 400) + "…"
-    : first.text;
+  // Preview is sliced from DATA.document (UTF-16 units, same as start/end)
+  // rather than stored per chunk. Cap at 400 units for the panel.
+  const fullText = DATA.document.slice(first.start, first.end);
+  const preview = fullText.length > 400 ? fullText.slice(0, 400) + "…" : fullText;
   const pre = el("pre", null, preview);
   panel.appendChild(pre);
   panel.classList.add("show");
@@ -422,7 +423,11 @@ def _strategy_payload(result: StrategyResult, label: str, doc_len: int | None = 
             "cp_end": c.end,
             "char_length": c.char_length,
             "token_count": c.token_count,
-            "text": c.text,
+            # The chunk text is *not* duplicated here: it is recoverable
+            # as DATA.document.slice(start, end) in the browser, and
+            # embedding it per chunk made the report ~6x the document
+            # size (4 strategies = 4 full copies). Same for heading,
+            # which is derivable — but it is short, so keep it inline.
             "heading": c.heading,
         }
         for c in result.chunks

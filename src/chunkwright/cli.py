@@ -184,8 +184,8 @@ def run(
     if counter.method == "heuristic":
         install_cmd = escape('pip install "chunkwright[tiktoken]"')
         console.print(
-            "[yellow]提示：正在使用启发式 token 计数（误差可达 ±50%，对生僻字/emoji "
-            f"偏差更大）。如需精确计数请安装 tiktoken：{install_cmd}"
+            "[yellow]提示：正在使用启发式 token 计数（中文散文误差约 ±5%，英文约 +30%，"
+            f"代码约 -35%，生僻字/emoji 偏差更大）。如需精确计数请安装 tiktoken：{install_cmd}"
             "（首次使用需联网下载编码文件）。[/yellow]"
         )
     else:

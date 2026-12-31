@@ -100,7 +100,7 @@ chunkwright strategies
 
 Notes on the strategies:
 
-- `sentence` keeps every sentence that fits in `chunk_size` whole and only cuts a sentence that is longer than the window, using the same separator ladder as `recursive` so the cut lands on clause punctuation (`，`, `、`, `；`) rather than mid-word. `recursive`, by contrast, cuts at every clause marker regardless of sentence length. On prose whose sentences are all shorter than `overlap`, the two therefore produce **identical** output — both end up packing whole sentences; on ordinary prose with longer sentences they diverge.
+- `sentence` keeps every sentence that fits in `chunk_size` whole and only cuts a sentence that is longer than the window, using the same separator ladder as `recursive` so the cut lands on clause punctuation (`，`, `、`, `；`) rather than mid-word. One exception: a sentence that *fills* the window on its own (longer than `chunk_size / 2`) is also cut on the ladder, because otherwise it would leave no room for overlap and the next chunk would start with zero shared context. `recursive`, by contrast, cuts at every clause marker regardless of sentence length. On prose whose sentences are all shorter than `overlap`, the two therefore produce **identical** output — both end up packing whole sentences; on ordinary prose with longer sentences they diverge.
 - `markdown` does **not** recognise Setext headings (`===` / `---` underlines). A file with only Setext headings falls back to `recursive` for the whole document.
 - `Chunk.heading` is metadata: `text`/`start`/`end` still point at the exact source span. It is the heading line (or, when body-less parent headings were folded in, several heading lines joined with `\n` — same format for LF and CRLF input). Use `Chunk.context_text` to get heading + body as a RAG pipeline would embed it; `token_count` already includes the heading.
 
@@ -135,8 +135,8 @@ write_report(
 Read this before relying on the numbers:
 
 - **UTF-8 only.** Input must be UTF-8 (with or without BOM). GBK / GB18030 / Big5 files are rejected with a hint — convert first, e.g. `iconv -f GBK -t UTF-8 input.txt > output.txt`.
-- **Heuristic token counts are rough.** Without `tiktoken`, the estimate is a per-character cost model, accurate to roughly ±50% on typical text and worse on rare characters or emoji. Install the `tiktoken` extra when you need billing-grade numbers.
-- **`--overlap` is a target, not a guarantee.** Overlap is realized at the granularity of the strategy's atomic units (pieces up to `overlap` characters for `recursive`; whole sentences for `sentence`), so the actual value is the attainable one *closest* to your setting. With `recursive` on ordinary prose it lands within roughly ±50% of the target; with `sentence` it lands on the sentence boundary nearest the target. The report shows the real overlap so you can verify. The `markdown` strategy only applies overlap when a single section exceeds `--chunk-size`; otherwise sections are emitted whole with no overlap between them.
+- **Heuristic token counts are rough.** Without `tiktoken`, the estimate is a per-character cost model calibrated against `o200k_base`: CJK characters count 0.65 tokens each, ASCII 0.25. Measured error is about −5% on Chinese prose, +30% on English prose and −35% on source code (short identifiers like `def` / `return` are single real tokens). Emoji and rare characters drift further. Install the `tiktoken` extra when you need billing-grade numbers.
+- **`--overlap` is a target, not a guarantee.** Overlap is realized at the granularity of the strategy's atomic units (pieces up to `overlap` characters for `recursive`; whole sentences for `sentence`), so the actual value is the attainable one *closest* to your setting. With `recursive` on ordinary prose it lands within roughly ±50% of the target; with `sentence` it lands on the sentence boundary nearest the target, and a sentence that would otherwise crowd out the overlap is cut on clause punctuation so the overlap survives. The report shows the real overlap so you can verify. The `markdown` strategy only applies overlap when a single section exceeds `--chunk-size`; otherwise sections are emitted whole with no overlap between them.
 - **Not on PyPI yet.** Install from source for now.
 
 ---
@@ -229,7 +229,7 @@ chunkwright strategies
 
 策略说明：
 
-- `sentence` 对放得进 `chunk_size` 的句子一律整句保留，只切超出窗口的长句，且复用 `recursive` 的分隔符阶梯，切口落在子句标点（`，`、`、`、`；`）而非词中间。`recursive` 则不论句子长短，在每个子句标记处都切。因此当文本的句子都短于 `overlap` 时，两者产出**完全相同**——都是在打包整句；普通散文里句子更长，二者就会分化。
+- `sentence` 对放得进 `chunk_size` 的句子一律整句保留，只切超出窗口的长句，且复用 `recursive` 的分隔符阶梯，切口落在子句标点（`，`、`、`、`；`）而非词中间。有一个例外：单个句子就占满窗口（长度超过 `chunk_size / 2`）时也会被切开，否则它会把重叠挤没，下一个 chunk 从零共享上下文开始。`recursive` 则不论句子长短，在每个子句标记处都切。因此当文本的句子都短于 `overlap` 时，两者产出**完全相同**——都是在打包整句；普通散文里句子更长，二者就会分化。
 - `markdown` **不识别** Setext 标题（`===` / `---` 下划线）。只有 Setext 标题的文件会整体退回 `recursive`。
 - `Chunk.heading` 是元数据：`text`/`start`/`end` 仍指向原文精确区间。它是标题行（折叠了无正文的父标题时，是多行标题用 `\n` 连接——LF 和 CRLF 输入格式一致）。RAG 场景用 `Chunk.context_text` 拿到「标题 + 正文」；`token_count` 已包含标题开销。
 
@@ -262,8 +262,8 @@ write_report(text, results, "report.html", params="chunk_size=512 overlap=50")  
 依赖这里的数字之前请先读一遍：
 
 - **仅支持 UTF-8。** 输入必须是 UTF-8 编码（带不带 BOM 都可以）。GBK / GB18030 / Big5 文件会被拒绝并给出提示——请先转换，例如 `iconv -f GBK -t UTF-8 input.txt > output.txt`。
-- **启发式 token 数只是估算。** 不装 `tiktoken` 时使用按字符计价的模型，普通文本误差约 ±50%，生僻字和 emoji 偏差更大。需要计费级精度请安装 `tiktoken` extra。
-- **`--overlap` 是目标值，不是保证值。** 重叠在策略原子单元的粒度上实现（`recursive` 的单元不超过 `overlap` 字符；`sentence` 的单元是整句），实际值是能达到的**最接近**设定值的数值。`recursive` 在普通散文上误差大约在目标值的 ±50% 以内；`sentence` 则落在离目标最近的句子边界上。报告里显示的是真实重叠，可以自行核对。`markdown` 策略只在单个 section 超过 `--chunk-size` 时才应用 overlap；否则 section 整段输出，之间没有重叠。
+- **启发式 token 数只是估算。** 不装 `tiktoken` 时使用按字符计价的模型，系数按 `o200k_base` 校准：CJK 字符每个 0.65 token，ASCII 0.25。实测误差约为：中文散文 −5%，英文散文 +30%，源代码 −35%（`def` / `return` 这类短标识符实际是单个 token）。emoji 和生僻字偏差更大。需要计费级精度请安装 `tiktoken` extra。
+- **`--overlap` 是目标值，不是保证值。** 重叠在策略原子单元的粒度上实现（`recursive` 的单元不超过 `overlap` 字符；`sentence` 的单元是整句），实际值是能达到的**最接近**设定值的数值。`recursive` 在普通散文上误差大约在目标值的 ±50% 以内；`sentence` 则落在离目标最近的句子边界上，若某个句子会把重叠挤没，会在子句标点处切开以保住重叠。报告里显示的是真实重叠，可以自行核对。`markdown` 策略只在单个 section 超过 `--chunk-size` 时才应用 overlap；否则 section 整段输出，之间没有重叠。
 - **尚未发布到 PyPI。** 目前请从源码安装。
 
 ## License

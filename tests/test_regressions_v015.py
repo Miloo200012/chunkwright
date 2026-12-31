@@ -324,8 +324,10 @@ def test_heading_trailing_spaces_stripped(counter) -> None:
 
 
 @pytest.mark.parametrize("ch", ["あ", "ア", "ー", "ㄅ"])
-def test_kana_and_bopomofo_cost_one(ch: str) -> None:
-    assert _char_token_cost(ch) == 1.0
+def test_kana_and_bopomofo_cost_like_cjk(ch: str) -> None:
+    # v0.1.6 recalibrated CJK to 0.65; kana / bopomofo must follow CJK,
+    # never fall through to the ASCII rate.
+    assert _char_token_cost(ch) == 0.65
 
 
 # -- existing behaviour that must not regress -----------------------------

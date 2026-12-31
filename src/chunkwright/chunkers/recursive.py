@@ -24,9 +24,13 @@ from chunkwright.types import Chunk, StrategyResult, build_chunk
 # Separator ladder, Chinese-first priority order. NBSP / ideographic space
 # are explicit rungs so English pasted from a web page or Word document
 # (where regular spaces are often replaced) is still cut at word
-# boundaries instead of mid-word.
+# boundaries instead of mid-word. CRLF variants precede their LF forms so
+# a Windows-saved file splits at the same paragraph/line boundaries as
+# its LF twin instead of dropping one rung to the bare "\n".
 _SEPARATORS: list[str] = [
+    "\r\n\r\n",  # paragraph (CRLF)
     "\n\n",  # paragraph
+    "\r\n",  # hard newline (CRLF)
     "\n",  # hard newline
     "。",  # CJK sentence end
     "．",  # full-width full stop (U+FF0E), used in traditional/Japanese typesetting
@@ -56,6 +60,14 @@ class RecursiveChunker(BaseChunker):
         i = 0
         n = len(pieces)
         while i < n:
+            # Never start a window on whitespace-only pieces: a chunk
+            # that opens with a screenful of blank lines (indentation,
+            # table padding) is noise for a RAG consumer and shifts the
+            # effective content window. The whitespace stays in the
+            # document and renders as a gap in the report.
+            while i < n and i < n - 1 and not text[pieces[i][0] : pieces[i][1]].strip():
+                i += 1
+
             # Pack pieces greedily until adding the next would exceed chunk_size.
             j = i
             while j + 1 < n and pieces[j + 1][1] - pieces[i][0] <= self.chunk_size:
@@ -162,7 +174,10 @@ class RecursiveChunker(BaseChunker):
     def _split_keep(self, text: str, sep: str) -> list[tuple[int, str]]:
         """Split on ``sep`` keeping it attached to the preceding piece.
 
-        Returns (offset, piece) pairs that exactly cover the input.
+        Returns (offset, piece) pairs that exactly cover the input. A
+        trailing empty piece (the text ends with ``sep``) is omitted: it
+        covers nothing and would only add a zero-length unit for the
+        window packer and the overlap look-back to step over.
         """
         parts: list[tuple[int, str]] = []
         start = 0
@@ -172,7 +187,8 @@ class RecursiveChunker(BaseChunker):
             parts.append((start, text[start:end]))
             start = end
             idx = text.find(sep, start)
-        parts.append((start, text[start:]))
+        if start < len(text):
+            parts.append((start, text[start:]))
         return parts
 
     def _char_split(self, text: str, offset: int) -> list[tuple[int, int]]:

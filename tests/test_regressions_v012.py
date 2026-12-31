@@ -54,13 +54,15 @@ class TestEmojiOffsetAlignment:
     def test_offsets_reconstruct_under_utf16(self, counter: TokenCounter) -> None:
         # Every chunk must map back to the exact text it claims to hold
         # when offsets are interpreted as UTF-16 indices (what the browser
-        # does with String.prototype.slice).
+        # does with String.prototype.slice). Chunk text is no longer
+        # embedded; rebuild it from the document via code-point coords.
         results = [get_chunker("fixed", chunk_size=4, overlap=0).chunk(self.TEXT, counter)]
         data = _extract_data(render_report(self.TEXT, results))
         utf16 = self.TEXT.encode("utf-16-le")
         for c in data["strategies"][0]["chunks"]:
             seg = utf16[c["start"] * 2 : c["end"] * 2].decode("utf-16-le")
-            assert seg == c["text"]
+            expected = self.TEXT[c["cp_start"] : c["cp_end"]]
+            assert seg == expected
 
     def test_no_offsets_beyond_document(self, counter: TokenCounter) -> None:
         text = "😀" * 10 + "甲乙丙丁"
@@ -204,8 +206,11 @@ class TestCliFriendlyErrors:
 class TestUnicodePricing:
     def test_kana_not_priced_as_ascii(self) -> None:
         c = TokenCounter(prefer_exact=False)
-        # Would be 1 under the old ASCII fallback (round(3 * 0.25) = 1).
-        assert c.count("これは") == 3
+        # Would be 1 under the ASCII fallback (round(3 * 0.25) = 1);
+        # CJK rate is 0.65 since v0.1.6, so 3 kana -> round(1.95) = 2.
+        assert c.count("これは") == 2
+        # A longer run makes the gap unambiguous: 10 kana -> 6 or 7, never 2 or 3.
+        assert c.count("これはカタカナです") >= 6
 
     def test_emoji_priced_as_astral(self) -> None:
         c = TokenCounter(prefer_exact=False)

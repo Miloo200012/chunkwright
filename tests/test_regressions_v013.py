@@ -181,7 +181,7 @@ class TestPanelUnitsConsistent:
         utf16 = doc.encode("utf-16-le")
         for c in data["strategies"][0]["chunks"]:
             seg = utf16[c["start"] * 2 : c["end"] * 2].decode("utf-16-le")
-            assert seg == c["text"]
+            assert seg == doc[c["cp_start"] : c["cp_end"]]
 
 
 # ---------------------------------------------------------------------------

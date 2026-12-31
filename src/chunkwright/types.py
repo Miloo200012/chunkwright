@@ -21,7 +21,9 @@ def _embeds_heading(text: str, heading: str) -> bool:
         return False
     pos = 0
     for line in wanted:
-        while pos < len(text) and text[pos] in "\r\n":
+        # Skip line breaks and leading indentation (CommonMark permits up
+        # to three spaces before the hashes; the heading value drops them).
+        while pos < len(text) and text[pos] in " \t\r\n":
             pos += 1
         if not text.startswith(line, pos):
             return False

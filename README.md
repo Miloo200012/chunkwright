@@ -8,34 +8,85 @@
 
 一条命令切分文档，生成自包含 HTML 报告 —— 看清每个 chunk 的边界、重叠与 token 分布。
 
-[English](#english) | [中文](#中文说明)
+[English](#english) | [中文](#中文)
 
 ---
 
 ## English
 
-Most chunking tools treat Chinese as an afterthought. Chinese text has no spaces, different sentence boundaries, and its tokens count very differently from English (one CJK character is roughly 1–2 tokens). ChunkWright is built Chinese-first:
+### Why ChunkWright
+
+Most chunking tools treat Chinese as an afterthought. Chinese text has no spaces, has different sentence boundaries, and its tokens count very differently from English (one CJK character is roughly 1–2 tokens). ChunkWright is built Chinese-first:
 
 - **4 chunking strategies**: fixed-length, CJK-aware recursive, Chinese sentence-aware, and Markdown heading-based
-- **Self-contained HTML report**: inline CSS/JS, no external dependencies — open it anywhere, send it to anyone
-- **CJK-aware token counting**: heuristic by default (zero dependencies), optional `tiktoken` for exact counts
-- **Chinese-first edge cases**: full-width punctuation, long sentences without spaces, mixed Chinese-English text
+- **Self-contained HTML report**: inline CSS/JS, no external assets — open anywhere, send to anyone
+- **CJK-aware token counting**: zero-dependency heuristic by default, optional `tiktoken` for exact counts
+- **Chinese edge cases handled**: full-width punctuation, long sentences without spaces, mixed Chinese-English text
 
-### Install
+### Installation
+
+For users:
 
 ```bash
+pip install chunkwright            # after PyPI release
+# or from source:
+pip install git+https://github.com/Miloo200012/chunkwright.git
+```
+
+For development:
+
+```bash
+git clone https://github.com/Miloo200012/chunkwright.git
+cd chunkwright
 pip install -e ".[dev,tiktoken]"
 ```
 
 ### Quick start
 
+Chunk any text document and generate a visual report:
+
 ```bash
 chunkwright run examples/sample_zh.md --report report.html
 ```
 
-Open `report.html` in a browser: chunk boundaries highlighted on the source text, overlap regions hatched, per-chunk token stats and a summary panel.
+Open `report.html` in a browser. You will see:
 
-Sample report: [`examples/demo-report.html`](examples/demo-report.html) — generated from `examples/sample_zh.md` (download and open locally; GitHub shows HTML as source).
+- The source text with **chunk regions highlighted** and **overlap regions hatched**
+- A **strategy comparison table** (chunk count / avg tokens / max tokens / duplication ratio)
+- Hover any region to see which chunk it belongs to and its token count
+- Tabs at the top to switch between strategies
+
+Sample report: [`examples/demo-report.html`](examples/demo-report.html) — generated from `examples/sample_zh.md` (download and open locally; GitHub renders HTML as source).
+
+### CLI reference
+
+```bash
+chunkwright run DOCUMENT [OPTIONS]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--strategy, -s` | all strategies | Strategy to run; repeatable. Choices: `fixed`, `recursive`, `sentence`, `markdown` |
+| `--chunk-size` | `512` | Max characters per chunk |
+| `--overlap` | `50` | Overlap characters between adjacent chunks |
+| `--report, -r` | `chunkwright-report.html` | Output path of the HTML report |
+| `--open` | off | Open the report in your browser after generating |
+
+Examples:
+
+```bash
+# Only compare two strategies, smaller chunks:
+chunkwright run doc.md -s recursive -s markdown --chunk-size 300 --overlap 20
+
+# Generate and open immediately:
+chunkwright run doc.md --report out.html --open
+```
+
+List available strategies:
+
+```bash
+chunkwright strategies
+```
 
 ### Strategies
 
@@ -43,21 +94,139 @@ Sample report: [`examples/demo-report.html`](examples/demo-report.html) — gene
 |---|---|---|
 | `fixed` | Split at fixed character intervals with overlap | Uniform baselines |
 | `recursive` | Separator-priority ladder (paragraph → Chinese sentence → clause → char) | General default |
-| `sentence` | Split on Chinese/English sentence boundaries | Prose-heavy documents |
-| `markdown` | Split on heading levels, content stays with its heading | Structured docs, wikis |
+| `sentence` | Split on Chinese/English sentence boundaries, pack sentences up to size | Prose-heavy documents |
+| `markdown` | Split on heading levels; content stays with its heading | Structured docs, wikis |
 
-## 中文说明
+### Use as a library
 
-多数切分工具对中文的支持都是事后补的。中文没有空格、分句逻辑不同、token 计数也和英文差异巨大（一个汉字约 1–2 个 token）。ChunkWright 以中文优先设计：
+```python
+from chunkwright.chunkers import get_chunker
+from chunkwright.report import write_report
+from chunkwright.tokens import TokenCounter
+
+text = open("doc.md", encoding="utf-8").read()
+counter = TokenCounter()          # heuristic by default; uses tiktoken if installed
+
+results = [get_chunker(name, chunk_size=512, overlap=50).chunk(text, counter)
+           for name in ("recursive", "markdown")]
+
+write_report(text, results, "report.html")   # self-contained HTML
+```
+
+### Environment variables
+
+| Variable | Effect |
+|---|---|
+| `CHUNKWRIGHT_NO_TIKTOKEN=1` | Skip tiktoken entirely (useful offline / air-gapped) |
+
+---
+
+## 中文
+
+### 为什么需要 ChunkWright
+
+多数切分工具对中文的支持都是事后补的。中文没有空格、分句逻辑不同、token 计数也和英文差异巨大（一个汉字约 1–2 个 token，英文平均 4 个字符才 1 个 token）。用英文中心的工具处理中文文档，参数会严重失真。ChunkWright 以中文优先设计：
 
 - **4 种切分策略**：固定长度、中文感知递归、中文分句、Markdown 标题层级
 - **自包含 HTML 报告**：CSS/JS 全部内联，零外部依赖，可离线打开、随处分发
-- **CJK 感知 token 计数**：默认启发式（零依赖），可选 `tiktoken` 精确计数
+- **CJK 感知 token 计数**：默认启发式（零依赖），装了 `tiktoken` 自动精确计数
+- **中文边界场景全覆盖**：全角标点、无空格长句、中英混排
+
+### 安装
+
+普通用户：
 
 ```bash
+pip install chunkwright            # PyPI 发布后可用
+# 或从源码安装：
+pip install git+https://github.com/Miloo200012/chunkwright.git
+```
+
+开发者（参与开发）：
+
+```bash
+git clone https://github.com/Miloo200012/chunkwright.git
+cd chunkwright
 pip install -e ".[dev,tiktoken]"
+```
+
+### 快速开始
+
+切分任意文本文档并生成可视化报告：
+
+```bash
 chunkwright run examples/sample_zh.md --report report.html
 ```
+
+用浏览器打开 `report.html`，你会看到：
+
+- 原文上**高亮出每个 chunk 的区域**，**重叠区域带斜纹标记**
+- **策略对比表**：chunk 数 / 平均 token / 最大 token / 重复率
+- 鼠标悬停任意区域，显示它属于哪个 chunk、token 数是多少
+- 顶部标签页随时切换策略
+
+示例报告：[`examples/demo-report.html`](examples/demo-report.html)（由 `examples/sample_zh.md` 生成；GitHub 会把 HTML 显示为源码，下载到本地打开即可看到效果）。
+
+### 命令行参数
+
+```bash
+chunkwright run 文档路径 [选项]
+```
+
+| 选项 | 默认值 | 说明 |
+|---|---|---|
+| `--strategy, -s` | 全部策略 | 指定策略，可重复。可选：`fixed`、`recursive`、`sentence`、`markdown` |
+| `--chunk-size` | `512` | 每个 chunk 的最大字符数 |
+| `--overlap` | `50` | 相邻 chunk 的重叠字符数 |
+| `--report, -r` | `chunkwright-report.html` | HTML 报告输出路径 |
+| `--open` | 关闭 | 生成后自动用浏览器打开 |
+
+示例：
+
+```bash
+# 只对比两种策略，chunk 更小：
+chunkwright run 文档.md -s recursive -s markdown --chunk-size 300 --overlap 20
+
+# 生成后直接打开：
+chunkwright run 文档.md --report 输出.html --open
+```
+
+查看所有可用策略：
+
+```bash
+chunkwright strategies
+```
+
+### 策略对照
+
+| 策略 | 说明 | 适用场景 |
+|---|---|---|
+| `fixed` | 按固定字符间隔切分，带重叠 | 基线对照 |
+| `recursive` | 分隔符优先级阶梯：段落 → 中文句子 → 子句 → 字符 | 通用默认 |
+| `sentence` | 按中英文句子边界切分，按大小打包句子 | 散文类文档 |
+| `markdown` | 按标题层级切分，内容归属其标题 | 结构化文档、wiki |
+
+### 当库用
+
+```python
+from chunkwright.chunkers import get_chunker
+from chunkwright.report import write_report
+from chunkwright.tokens import TokenCounter
+
+text = open("doc.md", encoding="utf-8").read()
+counter = TokenCounter()          # 默认启发式；装了 tiktoken 自动精确
+
+results = [get_chunker(name, chunk_size=512, overlap=50).chunk(text, counter)
+           for name in ("recursive", "markdown")]
+
+write_report(text, results, "report.html")   # 自包含 HTML
+```
+
+### 环境变量
+
+| 变量 | 作用 |
+|---|---|
+| `CHUNKWRIGHT_NO_TIKTOKEN=1` | 完全跳过 tiktoken（离线/内网环境推荐） |
 
 ## License
 

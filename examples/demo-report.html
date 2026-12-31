@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ChunkWright 报告 — sample_zh.md</title>
+<style>
+:root {
+  --bg: #fafaf8;
+  --panel: #ffffff;
+  --ink: #1a1a1a;
+  --muted: #6b6b6b;
+  --line: #e4e1da;
+  --accent: #c9612b;
+  --accent-soft: rgba(201, 97, 43, 0.12);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: "Segoe UI", "Microsoft YaHei", -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  line-height: 1.75;
+}
+.wrap { max-width: 1200px; margin: 0 auto; padding: 32px 24px 80px; }
+header { margin-bottom: 28px; }
+h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: .5px; }
+h2 { font-size: 18px; margin: 0 0 14px; }
+.sub { color: var(--muted); font-size: 14px; }
+.sub code { background: var(--accent-soft); padding: 2px 6px; border-radius: 4px; }
+
+.tabs { display: flex; gap: 8px; margin: 20px 0 16px; flex-wrap: wrap; }
+.tab {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 8px 18px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--muted);
+  transition: all .15s ease;
+}
+.tab:hover { border-color: var(--accent); color: var(--ink); }
+.tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.stat {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.stat .k { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.stat .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat .v small { font-size: 13px; font-weight: 400; color: var(--muted); }
+
+.canvas-head {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 10px; flex-wrap: wrap; gap: 8px;
+}
+.canvas-head .hint { font-size: 13px; color: var(--muted); }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.legend .item { display: inline-flex; align-items: center; gap: 6px; }
+.swatch {
+  width: 18px; height: 14px; border-radius: 3px;
+  background: var(--accent-soft);
+  border-bottom: 2px solid var(--accent);
+}
+.swatch.overlap {
+  background: repeating-linear-gradient(
+    45deg, var(--accent-soft), var(--accent-soft) 4px,
+    rgba(201, 97, 43, 0.3) 4px, rgba(201, 97, 43, 0.3) 8px
+  );
+}
+
+.canvas {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 28px 32px;
+  font-size: 15px;
+  line-height: 2.1;
+}
+.canvas mark {
+  background: var(--accent-soft);
+  border-bottom: 2px solid var(--accent);
+  color: inherit;
+  cursor: pointer;
+}
+.canvas mark.overlap {
+  background: repeating-linear-gradient(
+    45deg, var(--accent-soft), var(--accent-soft) 5px,
+    rgba(201, 97, 43, 0.22) 5px, rgba(201, 97, 43, 0.22) 10px
+  );
+}
+.canvas mark:hover { background: rgba(201, 97, 43, 0.28); }
+.canvas .gap { color: #b0aca3; }
+
+.panel {
+  position: fixed;
+  right: 24px; top: 24px;
+  width: 320px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
+  font-size: 13px;
+  display: none;
+  z-index: 10;
+}
+.panel.show { display: block; }
+.panel h3 { margin: 0 0 8px; font-size: 15px; }
+.panel .row { display: flex; justify-content: space-between; padding: 4px 0; }
+.panel .row span:first-child { color: var(--muted); }
+.panel pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 12px;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 10px 0 0;
+}
+
+.compare { margin-top: 40px; border-top: 1px solid var(--line); padding-top: 28px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+tbody tr:hover { background: var(--accent-soft); }
+
+footer {
+  margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line);
+  font-size: 12px; color: var(--muted);
+  display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>ChunkWright 切分报告</h1>
+    <div class="sub">
+      文档 <code>sample_zh.md</code> · 950 字符
+      · token 计数：<code>heuristic</code>
+      · 生成时间 2026-12-31 08:32
+    </div>
+  </header>
+
+  <div class="tabs" id="tabs"></div>
+  <div class="stats" id="stats"></div>
+
+  <div class="canvas-head">
+    <div class="legend">
+      <span class="item"><span class="swatch"></span>chunk 区域</span>
+      <span class="item"><span class="swatch overlap"></span>重叠区域</span>
+      <span class="item">悬停查看所属 chunk</span>
+    </div>
+  </div>
+  <div class="canvas" id="canvas"><p class="gap">加载中…</p></div>
+
+  <div class="compare">
+    <h2>策略对比</h2>
+    <table>
+      <thead>
+        <tr><th>策略</th><th>chunk 数</th><th>平均 token</th><th>最大 token</th><th>重复率</th></tr>
+      </thead>
+      <tbody>
+        
+        <tr>
+          <td>固定长度切分，无语言感知（基线）（fixed）</td>
+          <td>6</td>
+          <td>146.5</td>
+          <td>174</td>
+          <td>13.6%</td>
+        </tr>
+        
+        <tr>
+          <td>中文感知的递归切分：段落→句子→子句→字符（recursive）</td>
+          <td>10</td>
+          <td>128.4</td>
+          <td>148</td>
+          <td>40.9%</td>
+        </tr>
+        
+        <tr>
+          <td>按中英文句子边界打包成块（sentence）</td>
+          <td>7</td>
+          <td>142.3</td>
+          <td>173</td>
+          <td>23.9%</td>
+        </tr>
+        
+        <tr>
+          <td>按 Markdown 标题层级切分，内容归属其标题（markdown）</td>
+          <td>9</td>
+          <td>111.8</td>
+          <td>148</td>
+          <td>23.4%</td>
+        </tr>
+        
+      </tbody>
+    </table>
+  </div>
+
+  <footer>
+    <span>ChunkWright v0.1.0 · 自包含报告，可离线查看</span>
+    <span>4 种策略 · 共 32 个 chunk</span>
+  </footer>
+</div>
+
+<div class="panel" id="panel"></div>
+
+<script>
+const DATA = {"document": "# 检索增强生成（RAG）工程实践指南\n\n## 什么是 RAG\n\n检索增强生成（Retrieval-Augmented Generation，RAG）是一种将外部知识库与大语言模型结合的技术方案。它的核心思想很简单：在让模型回答问题之前，先从文档库中检索出相关内容，把这些内容作为上下文一起交给模型。这样做的好处是，模型可以回答训练数据之外的问题，而且答案有据可查。\n\nRAG 系统的效果上限，往往在数据切分（chunking）这一步就决定了。切得太碎，每个 chunk 丢失上下文，检索出来模型看不懂；切得太大，一个 chunk 混杂多个主题，检索精度下降，而且浪费 token。这就是为什么需要可视化工具来审视切分效果。\n\n## 切分策略的选择\n\n常见的切分策略有四种。第一种是固定长度切分，按字符数硬切，实现简单但完全不感知语义。第二种是递归切分，按照「段落、句子、子句、字符」的优先级逐级尝试，是通用场景的默认选择。第三种是按句子边界切分，适合散文类文档。第四种是按 Markdown 标题层级切分，适合结构化文档。\n\n对中文文档来说，事情更复杂一些。中文没有空格，分句依赖标点符号，token 计数也和英文差异巨大——一个汉字通常占 1 到 2 个 token，而英文平均 4 个字符才占 1 个 token。很多开源工具按英文习惯设计，处理中文时表现很差。\n\n## 重叠的作用\n\n相邻 chunk 之间的重叠（overlap）是为了缓解「边界断裂」问题：如果一句话恰好被切在两个 chunk 之间，检索时无论取哪个 chunk 都拿不到完整信息。设置一定的重叠，让边界附近的内容在两个 chunk 里都出现，可以提高召回率。代价是重复内容会增加 embedding 计算量和存储成本，需要权衡。\n\n## 实际工程建议\n\n第一，不要盲目套用默认参数，chunk_size 和 overlap 应该根据自己的文档类型实测确定。第二，评估切分效果不能只看平均 token 数，还要看最大 chunk 是否超限、重复率是否过高。第三，对中文文档务必使用支持 CJK 的分句器和 token 计数器，否则参数设置会严重失真。第四，结构化文档优先使用标题层级切分，让每个 chunk 保持主题完整。\n", "strategies": [{"name": "fixed", "label": "固定长度切分，无语言感知（基线）", "chunk_count": 6, "total_tokens": 879, "avg_tokens": 146.5, "max_tokens": 174, "min_tokens": 82, "duplicated_ratio": 0.13636363636363635, "chunks": [{"index": 0, "start": 0, "end": 200, "char_length": 200, "token_count": 157, "text": "# 检索增强生成（RAG）工程实践指南\n\n## 什么是 RAG\n\n检索增强生成（Retrieval-Augmented Generation，RAG）是一种将外部知识库与大语言模型结合的技术方案。它的核心思想很简单：在让模型回答问题之前，先从文档库中检索出相关内容，把这些内容作为上下文一起交给模型。这样做的好处是，模型可以回答训练数据之外的问题，而且答案有据可查。\n\nRAG 系统的效果上限，往往在"}, {"index": 1, "start": 170, "end": 370, "char_length": 200, "token_count": 167, "text": "的问题，而且答案有据可查。\n\nRAG 系统的效果上限，往往在数据切分（chunking）这一步就决定了。切得太碎，每个 chunk 丢失上下文，检索出来模型看不懂；切得太大，一个 chunk 混杂多个主题，检索精度下降，而且浪费 token。这就是为什么需要可视化工具来审视切分效果。\n\n## 切分策略的选择\n\n常见的切分策略有四种。第一种是固定长度切分，按字符数硬切，实现简单但完全不感知语义。第二"}, {"index": 2, "start": 340, "end": 540, "char_length": 200, "token_count": 174, "text": "是固定长度切分，按字符数硬切，实现简单但完全不感知语义。第二种是递归切分，按照「段落、句子、子句、字符」的优先级逐级尝试，是通用场景的默认选择。第三种是按句子边界切分，适合散文类文档。第四种是按 Markdown 标题层级切分，适合结构化文档。\n\n对中文文档来说，事情更复杂一些。中文没有空格，分句依赖标点符号，token 计数也和英文差异巨大——一个汉字通常占 1 到 2 个 token，而英文平"}, {"index": 3, "start": 510, "end": 710, "char_length": 200, "token_count": 146, "text": "巨大——一个汉字通常占 1 到 2 个 token，而英文平均 4 个字符才占 1 个 token。很多开源工具按英文习惯设计，处理中文时表现很差。\n\n## 重叠的作用\n\n相邻 chunk 之间的重叠（overlap）是为了缓解「边界断裂」问题：如果一句话恰好被切在两个 chunk 之间，检索时无论取哪个 chunk 都拿不到完整信息。设置一定的重叠，让边界附近的内容在两个 chunk 里都出现，"}, {"index": 4, "start": 680, "end": 880, "char_length": 200, "token_count": 153, "text": "置一定的重叠，让边界附近的内容在两个 chunk 里都出现，可以提高召回率。代价是重复内容会增加 embedding 计算量和存储成本，需要权衡。\n\n## 实际工程建议\n\n第一，不要盲目套用默认参数，chunk_size 和 overlap 应该根据自己的文档类型实测确定。第二，评估切分效果不能只看平均 token 数，还要看最大 chunk 是否超限、重复率是否过高。第三，对中文文档务必使用支持"}, {"index": 5, "start": 850, "end": 950, "char_length": 100, "token_count": 82, "text": "nk 是否超限、重复率是否过高。第三，对中文文档务必使用支持 CJK 的分句器和 token 计数器，否则参数设置会严重失真。第四，结构化文档优先使用标题层级切分，让每个 chunk 保持主题完整。\n"}], "segments": [{"start": 0, "end": 170, "chunks": [0], "overlap": false}, {"start": 170, "end": 200, "chunks": [0, 1], "overlap": true}, {"start": 200, "end": 340, "chunks": [1], "overlap": false}, {"start": 340, "end": 370, "chunks": [1, 2], "overlap": true}, {"start": 370, "end": 510, "chunks": [2], "overlap": false}, {"start": 510, "end": 540, "chunks": [2, 3], "overlap": true}, {"start": 540, "end": 680, "chunks": [3], "overlap": false}, {"start": 680, "end": 710, "chunks": [3, 4], "overlap": true}, {"start": 710, "end": 850, "chunks": [4], "overlap": false}, {"start": 850, "end": 880, "chunks": [4, 5], "overlap": true}, {"start": 880, "end": 950, "chunks": [5], "overlap": false}]}, {"name": "recursive", "label": "中文感知的递归切分：段落→句子→子句→字符", "chunk_count": 10, "total_tokens": 1284, "avg_tokens": 128.4, "max_tokens": 148, "min_tokens": 100, "duplicated_ratio": 0.40883634100808963, "chunks": [{"index": 0, "start": 0, "end": 185, "char_length": 185, "token_count": 145, "text": "# 检索增强生成（RAG）工程实践指南\n\n## 什么是 RAG\n\n检索增强生成（Retrieval-Augmented Generation，RAG）是一种将外部知识库与大语言模型结合的技术方案。它的核心思想很简单：在让模型回答问题之前，先从文档库中检索出相关内容，把这些内容作为上下文一起交给模型。这样做的好处是，模型可以回答训练数据之外的问题，而且答案有据可查。\n\n"}, {"index": 1, "start": 21, "end": 185, "char_length": 164, "token_count": 130, "text": "## 什么是 RAG\n\n检索增强生成（Retrieval-Augmented Generation，RAG）是一种将外部知识库与大语言模型结合的技术方案。它的核心思想很简单：在让模型回答问题之前，先从文档库中检索出相关内容，把这些内容作为上下文一起交给模型。这样做的好处是，模型可以回答训练数据之外的问题，而且答案有据可查。\n\n"}, {"index": 2, "start": 33, "end": 185, "char_length": 152, "token_count": 125, "text": "检索增强生成（Retrieval-Augmented Generation，RAG）是一种将外部知识库与大语言模型结合的技术方案。它的核心思想很简单：在让模型回答问题之前，先从文档库中检索出相关内容，把这些内容作为上下文一起交给模型。这样做的好处是，模型可以回答训练数据之外的问题，而且答案有据可查。\n\n"}, {"index": 3, "start": 185, "end": 326, "char_length": 141, "token_count": 110, "text": "RAG 系统的效果上限，往往在数据切分（chunking）这一步就决定了。切得太碎，每个 chunk 丢失上下文，检索出来模型看不懂；切得太大，一个 chunk 混杂多个主题，检索精度下降，而且浪费 token。这就是为什么需要可视化工具来审视切分效果。\n\n## 切分策略的选择\n\n"}, {"index": 4, "start": 314, "end": 464, "char_length": 150, "token_count": 136, "text": "## 切分策略的选择\n\n常见的切分策略有四种。第一种是固定长度切分，按字符数硬切，实现简单但完全不感知语义。第二种是递归切分，按照「段落、句子、子句、字符」的优先级逐级尝试，是通用场景的默认选择。第三种是按句子边界切分，适合散文类文档。第四种是按 Markdown 标题层级切分，适合结构化文档。\n\n"}, {"index": 5, "start": 326, "end": 464, "char_length": 138, "token_count": 128, "text": "常见的切分策略有四种。第一种是固定长度切分，按字符数硬切，实现简单但完全不感知语义。第二种是递归切分，按照「段落、句子、子句、字符」的优先级逐级尝试，是通用场景的默认选择。第三种是按句子边界切分，适合散文类文档。第四种是按 Markdown 标题层级切分，适合结构化文档。\n\n"}, {"index": 6, "start": 464, "end": 596, "char_length": 132, "token_count": 100, "text": "对中文文档来说，事情更复杂一些。中文没有空格，分句依赖标点符号，token 计数也和英文差异巨大——一个汉字通常占 1 到 2 个 token，而英文平均 4 个字符才占 1 个 token。很多开源工具按英文习惯设计，处理中文时表现很差。\n\n## 重叠的作用\n\n"}, {"index": 7, "start": 586, "end": 766, "char_length": 180, "token_count": 134, "text": "## 重叠的作用\n\n相邻 chunk 之间的重叠（overlap）是为了缓解「边界断裂」问题：如果一句话恰好被切在两个 chunk 之间，检索时无论取哪个 chunk 都拿不到完整信息。设置一定的重叠，让边界附近的内容在两个 chunk 里都出现，可以提高召回率。代价是重复内容会增加 embedding 计算量和存储成本，需要权衡。\n\n## 实际工程建议\n\n"}, {"index": 8, "start": 596, "end": 766, "char_length": 170, "token_count": 128, "text": "相邻 chunk 之间的重叠（overlap）是为了缓解「边界断裂」问题：如果一句话恰好被切在两个 chunk 之间，检索时无论取哪个 chunk 都拿不到完整信息。设置一定的重叠，让边界附近的内容在两个 chunk 里都出现，可以提高召回率。代价是重复内容会增加 embedding 计算量和存储成本，需要权衡。\n\n## 实际工程建议\n\n"}, {"index": 9, "start": 755, "end": 950, "char_length": 195, "token_count": 148, "text": "## 实际工程建议\n\n第一，不要盲目套用默认参数，chunk_size 和 overlap 应该根据自己的文档类型实测确定。第二，评估切分效果不能只看平均 token 数，还要看最大 chunk 是否超限、重复率是否过高。第三，对中文文档务必使用支持 CJK 的分句器和 token 计数器，否则参数设置会严重失真。第四，结构化文档优先使用标题层级切分，让每个 chunk 保持主题完整。\n"}], "segments": [{"start": 0, "end": 21, "chunks": [0], "overlap": false}, {"start": 21, "end": 33, "chunks": [0, 1], "overlap": true}, {"start": 33, "end": 185, "chunks": [0, 1, 2], "overlap": true}, {"start": 185, "end": 314, "chunks": [3], "overlap": false}, {"start": 314, "end": 326, "chunks": [3, 4], "overlap": true}, {"start": 326, "end": 464, "chunks": [4, 5], "overlap": true}, {"start": 464, "end": 586, "chunks": [6], "overlap": false}, {"start": 586, "end": 596, "chunks": [6, 7], "overlap": true}, {"start": 596, "end": 755, "chunks": [7, 8], "overlap": true}, {"start": 755, "end": 766, "chunks": [7, 8, 9], "overlap": true}, {"start": 766, "end": 950, "chunks": [9], "overlap": false}]}, {"name": "sentence", "label": "按中英文句子边界打包成块", "chunk_count": 7, "total_tokens": 996, "avg_tokens": 142.28571428571428, "max_tokens": 173, "min_tokens": 106, "duplicated_ratio": 0.2387820512820513, "chunks": [{"index": 0, "start": 0, "end": 185, "char_length": 185, "token_count": 145, "text": "# 检索增强生成（RAG）工程实践指南\n\n## 什么是 RAG\n\n检索增强生成（Retrieval-Augmented Generation，RAG）是一种将外部知识库与大语言模型结合的技术方案。它的核心思想很简单：在让模型回答问题之前，先从文档库中检索出相关内容，把这些内容作为上下文一起交给模型。这样做的好处是，模型可以回答训练数据之外的问题，而且答案有据可查。\n\n"}, {"index": 1, "start": 150, "end": 337, "char_length": 187, "token_count": 154, "text": "这样做的好处是，模型可以回答训练数据之外的问题，而且答案有据可查。\n\nRAG 系统的效果上限，往往在数据切分（chunking）这一步就决定了。切得太碎，每个 chunk 丢失上下文，检索出来模型看不懂；切得太大，一个 chunk 混杂多个主题，检索精度下降，而且浪费 token。这就是为什么需要可视化工具来审视切分效果。\n\n## 切分策略的选择\n\n常见的切分策略有四种。"}, {"index": 2, "start": 291, "end": 480, "char_length": 189, "token_count": 173, "text": "这就是为什么需要可视化工具来审视切分效果。\n\n## 切分策略的选择\n\n常见的切分策略有四种。第一种是固定长度切分，按字符数硬切，实现简单但完全不感知语义。第二种是递归切分，按照「段落、句子、子句、字符」的优先级逐级尝试，是通用场景的默认选择。第三种是按句子边界切分，适合散文类文档。第四种是按 Markdown 标题层级切分，适合结构化文档。\n\n对中文文档来说，事情更复杂一些。"}, {"index": 3, "start": 432, "end": 596, "char_length": 164, "token_count": 123, "text": "第四种是按 Markdown 标题层级切分，适合结构化文档。\n\n对中文文档来说，事情更复杂一些。中文没有空格，分句依赖标点符号，token 计数也和英文差异巨大——一个汉字通常占 1 到 2 个 token，而英文平均 4 个字符才占 1 个 token。很多开源工具按英文习惯设计，处理中文时表现很差。\n\n## 重叠的作用\n\n"}, {"index": 4, "start": 560, "end": 755, "char_length": 195, "token_count": 151, "text": "很多开源工具按英文习惯设计，处理中文时表现很差。\n\n## 重叠的作用\n\n相邻 chunk 之间的重叠（overlap）是为了缓解「边界断裂」问题：如果一句话恰好被切在两个 chunk 之间，检索时无论取哪个 chunk 都拿不到完整信息。设置一定的重叠，让边界附近的内容在两个 chunk 里都出现，可以提高召回率。代价是重复内容会增加 embedding 计算量和存储成本，需要权衡。\n\n"}, {"index": 5, "start": 718, "end": 913, "char_length": 195, "token_count": 144, "text": "代价是重复内容会增加 embedding 计算量和存储成本，需要权衡。\n\n## 实际工程建议\n\n第一，不要盲目套用默认参数，chunk_size 和 overlap 应该根据自己的文档类型实测确定。第二，评估切分效果不能只看平均 token 数，还要看最大 chunk 是否超限、重复率是否过高。第三，对中文文档务必使用支持 CJK 的分句器和 token 计数器，否则参数设置会严重失真。"}, {"index": 6, "start": 817, "end": 950, "char_length": 133, "token_count": 106, "text": "第二，评估切分效果不能只看平均 token 数，还要看最大 chunk 是否超限、重复率是否过高。第三，对中文文档务必使用支持 CJK 的分句器和 token 计数器，否则参数设置会严重失真。第四，结构化文档优先使用标题层级切分，让每个 chunk 保持主题完整。\n"}], "segments": [{"start": 0, "end": 150, "chunks": [0], "overlap": false}, {"start": 150, "end": 185, "chunks": [0, 1], "overlap": true}, {"start": 185, "end": 291, "chunks": [1], "overlap": false}, {"start": 291, "end": 337, "chunks": [1, 2], "overlap": true}, {"start": 337, "end": 432, "chunks": [2], "overlap": false}, {"start": 432, "end": 480, "chunks": [2, 3], "overlap": true}, {"start": 480, "end": 560, "chunks": [3], "overlap": false}, {"start": 560, "end": 596, "chunks": [3, 4], "overlap": true}, {"start": 596, "end": 718, "chunks": [4], "overlap": false}, {"start": 718, "end": 755, "chunks": [4, 5], "overlap": true}, {"start": 755, "end": 817, "chunks": [5], "overlap": false}, {"start": 817, "end": 913, "chunks": [5, 6], "overlap": true}, {"start": 913, "end": 950, "chunks": [6], "overlap": false}]}, {"name": "markdown", "label": "按 Markdown 标题层级切分，内容归属其标题", "chunk_count": 9, "total_tokens": 1006, "avg_tokens": 111.77777777777777, "max_tokens": 148, "min_tokens": 15, "duplicated_ratio": 0.23387096774193547, "chunks": [{"index": 0, "start": 0, "end": 21, "char_length": 21, "token_count": 15, "text": "# 检索增强生成（RAG）工程实践指南\n\n"}, {"index": 1, "start": 21, "end": 185, "char_length": 164, "token_count": 130, "text": "## 什么是 RAG\n\n检索增强生成（Retrieval-Augmented Generation，RAG）是一种将外部知识库与大语言模型结合的技术方案。它的核心思想很简单：在让模型回答问题之前，先从文档库中检索出相关内容，把这些内容作为上下文一起交给模型。这样做的好处是，模型可以回答训练数据之外的问题，而且答案有据可查。\n\n"}, {"index": 2, "start": 33, "end": 185, "char_length": 152, "token_count": 125, "text": "检索增强生成（Retrieval-Augmented Generation，RAG）是一种将外部知识库与大语言模型结合的技术方案。它的核心思想很简单：在让模型回答问题之前，先从文档库中检索出相关内容，把这些内容作为上下文一起交给模型。这样做的好处是，模型可以回答训练数据之外的问题，而且答案有据可查。\n\n"}, {"index": 3, "start": 185, "end": 314, "char_length": 129, "token_count": 102, "text": "RAG 系统的效果上限，往往在数据切分（chunking）这一步就决定了。切得太碎，每个 chunk 丢失上下文，检索出来模型看不懂；切得太大，一个 chunk 混杂多个主题，检索精度下降，而且浪费 token。这就是为什么需要可视化工具来审视切分效果。\n\n"}, {"index": 4, "start": 314, "end": 464, "char_length": 150, "token_count": 136, "text": "## 切分策略的选择\n\n常见的切分策略有四种。第一种是固定长度切分，按字符数硬切，实现简单但完全不感知语义。第二种是递归切分，按照「段落、句子、子句、字符」的优先级逐级尝试，是通用场景的默认选择。第三种是按句子边界切分，适合散文类文档。第四种是按 Markdown 标题层级切分，适合结构化文档。\n\n"}, {"index": 5, "start": 326, "end": 464, "char_length": 138, "token_count": 128, "text": "常见的切分策略有四种。第一种是固定长度切分，按字符数硬切，实现简单但完全不感知语义。第二种是递归切分，按照「段落、句子、子句、字符」的优先级逐级尝试，是通用场景的默认选择。第三种是按句子边界切分，适合散文类文档。第四种是按 Markdown 标题层级切分，适合结构化文档。\n\n"}, {"index": 6, "start": 464, "end": 586, "char_length": 122, "token_count": 95, "text": "对中文文档来说，事情更复杂一些。中文没有空格，分句依赖标点符号，token 计数也和英文差异巨大——一个汉字通常占 1 到 2 个 token，而英文平均 4 个字符才占 1 个 token。很多开源工具按英文习惯设计，处理中文时表现很差。\n\n"}, {"index": 7, "start": 586, "end": 755, "char_length": 169, "token_count": 127, "text": "## 重叠的作用\n\n相邻 chunk 之间的重叠（overlap）是为了缓解「边界断裂」问题：如果一句话恰好被切在两个 chunk 之间，检索时无论取哪个 chunk 都拿不到完整信息。设置一定的重叠，让边界附近的内容在两个 chunk 里都出现，可以提高召回率。代价是重复内容会增加 embedding 计算量和存储成本，需要权衡。\n\n"}, {"index": 8, "start": 755, "end": 950, "char_length": 195, "token_count": 148, "text": "## 实际工程建议\n\n第一，不要盲目套用默认参数，chunk_size 和 overlap 应该根据自己的文档类型实测确定。第二，评估切分效果不能只看平均 token 数，还要看最大 chunk 是否超限、重复率是否过高。第三，对中文文档务必使用支持 CJK 的分句器和 token 计数器，否则参数设置会严重失真。第四，结构化文档优先使用标题层级切分，让每个 chunk 保持主题完整。\n"}], "segments": [{"start": 0, "end": 21, "chunks": [0], "overlap": false}, {"start": 21, "end": 33, "chunks": [1], "overlap": false}, {"start": 33, "end": 185, "chunks": [1, 2], "overlap": true}, {"start": 185, "end": 314, "chunks": [3], "overlap": false}, {"start": 314, "end": 326, "chunks": [4], "overlap": false}, {"start": 326, "end": 464, "chunks": [4, 5], "overlap": true}, {"start": 464, "end": 586, "chunks": [6], "overlap": false}, {"start": 586, "end": 755, "chunks": [7], "overlap": false}, {"start": 755, "end": 950, "chunks": [8], "overlap": false}]}]};
+
+let activeStrategy = DATA.strategies[0] ? DATA.strategies[0].name : null;
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function fmtInt(n) { return Number(n).toLocaleString("zh-CN"); }
+function strategyMeta(name) {
+  return DATA.strategies.find(s => s.name === name) || null;
+}
+
+// -- tabs ---------------------------------------------------------------
+function renderTabs() {
+  const tabs = document.getElementById("tabs");
+  tabs.innerHTML = "";
+  DATA.strategies.forEach(s => {
+    const t = el("button", "tab", s.label + "（" + s.chunk_count + "）");
+    if (s.name === activeStrategy) t.classList.add("active");
+    t.addEventListener("click", () => {
+      activeStrategy = s.name;
+      renderTabs(); renderStats(); renderCanvas(); hidePanel();
+    });
+    tabs.appendChild(t);
+  });
+}
+
+// -- stats --------------------------------------------------------------
+function renderStats() {
+  const s = strategyMeta(activeStrategy);
+  const stats = document.getElementById("stats");
+  stats.innerHTML = "";
+  if (!s) return;
+  const items = [
+    ["chunk 数", fmtInt(s.chunk_count), ""],
+    ["总 token", fmtInt(s.total_tokens), ""],
+    ["平均 token/chunk", s.avg_tokens.toFixed(1), ""],
+    ["最大 chunk", fmtInt(s.max_tokens), "tokens"],
+    ["重复率", (s.duplicated_ratio * 100).toFixed(1) + "%", "由重叠导致"],
+  ];
+  items.forEach(([k, v, note]) => {
+    const box = el("div", "stat");
+    box.appendChild(el("div", "k", k));
+    const vNode = el("div", "v", v);
+    if (note) {
+      const small = el("small", null, " " + note);
+      vNode.appendChild(small);
+    }
+    box.appendChild(vNode);
+    stats.appendChild(box);
+  });
+}
+
+// -- canvas -------------------------------------------------------------
+function renderCanvas() {
+  const s = strategyMeta(activeStrategy);
+  const canvas = document.getElementById("canvas");
+  canvas.innerHTML = "";
+  if (!s || s.segments.length === 0) {
+    canvas.appendChild(el("p", "gap", "该策略未产生 chunk。"));
+    return;
+  }
+  const doc = DATA.document;
+  const frag = document.createDocumentFragment();
+  s.segments.forEach(seg => {
+    const text = doc.slice(seg.start, seg.end);
+    if (seg.chunks.length === 0) {
+      frag.appendChild(document.createTextNode(text));
+      return;
+    }
+    const m = el("mark");
+    if (seg.overlap) m.classList.add("overlap");
+    m.textContent = text;
+    m.addEventListener("mouseenter", () => showPanel(seg));
+    m.addEventListener("mouseleave", () => hidePanel());
+    frag.appendChild(m);
+  });
+  canvas.appendChild(frag);
+}
+
+// -- panel --------------------------------------------------------------
+function showPanel(seg) {
+  const s = strategyMeta(activeStrategy);
+  const panel = document.getElementById("panel");
+  panel.innerHTML = "";
+  const first = s.chunks[seg.chunks[0]];
+  panel.appendChild(el("h3", null, "chunk #" + (seg.chunks[0] + 1)));
+  const rows = [
+    ["所属 chunk", seg.chunks.map(i => "#" + (i + 1)).join(", ")],
+    ["字符区间", first.start + " – " + first.end],
+    ["字符数", fmtInt(first.char_length)],
+    ["token 数", fmtInt(first.token_count)],
+    ["重叠", seg.overlap ? "是" : "否"],
+  ];
+  rows.forEach(([k, v]) => {
+    const r = el("div", "row");
+    r.appendChild(el("span", null, k));
+    r.appendChild(el("span", null, v));
+    panel.appendChild(r);
+  });
+  const preview = first.text.length > 400
+    ? first.text.slice(0, 400) + "…"
+    : first.text;
+  const pre = el("pre", null, preview);
+  panel.appendChild(pre);
+  panel.classList.add("show");
+}
+function hidePanel() {
+  document.getElementById("panel").classList.remove("show");
+}
+
+// -- boot ---------------------------------------------------------------
+renderTabs();
+renderStats();
+renderCanvas();
+</script>
+</body>
+</html>

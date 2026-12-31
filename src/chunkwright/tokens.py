@@ -21,17 +21,23 @@ def _char_token_cost(ch: str) -> float:
     """Estimated token cost of a single character.
 
     Calibrated roughly against cl100k/o200k behavior:
-    - CJK ideographs and CJK punctuation: ~1.0 token each
+    - CJK ideographs (incl. Ext-A/B), kana, bopomofo, CJK punctuation: ~1.0
     - Full-width ASCII / digits: ~1.0
+    - Astral characters (emoji, CJK Ext-B..): ~2.0 (rare tokens split heavily)
     - Whitespace: usually merged into an adjacent token, near-free
     - ASCII: ~0.25 (4 chars ~ 1 token)
+
+    This is an approximation. For billing-grade accuracy install tiktoken.
     """
     code = ord(ch)
     # CJK Unified Ideographs + Extension A
     if 0x4E00 <= code <= 0x9FFF or 0x3400 <= code <= 0x4DBF:
         return 1.0
-    # CJK symbols and punctuation (。、《》【】 etc.)
-    if 0x3000 <= code <= 0x303F:
+    # CJK symbols and punctuation (。、《》【】) + bopomofo
+    if 0x3000 <= code <= 0x312F:
+        return 1.0
+    # Hiragana / Katakana
+    if 0x3040 <= code <= 0x30FF:
         return 1.0
     # Full-width forms (ＡＢＣ１２３，！)
     if 0xFF00 <= code <= 0xFFEF:
@@ -39,6 +45,10 @@ def _char_token_cost(ch: str) -> float:
     # Hangul syllables
     if 0xAC00 <= code <= 0xD7AF:
         return 1.0
+    # Astral plane (U+10000+): emoji, CJK Ext-B and beyond. Encoded as a
+    # UTF-16 surrogate pair and split into many tokens by BPE tokenizers.
+    if code > 0xFFFF:
+        return 2.0
     # Whitespace: near-free, usually absorbed into an adjacent token
     if ch.isspace():
         return 0.1
@@ -110,16 +120,3 @@ class TokenCounter:
     @staticmethod
     def _heuristic(text: str) -> int:
         return round(sum(_char_token_cost(c) for c in text))
-
-
-def cjk_ratio(text: str) -> float:
-    """Share of characters that are CJK ideographs (0.0 - 1.0)."""
-    if not text:
-        return 0.0
-    cjk = sum(1 for c in text if _is_cjk_ideograph(c))
-    return cjk / len(text)
-
-
-def _is_cjk_ideograph(ch: str) -> bool:
-    code = ord(ch)
-    return 0x4E00 <= code <= 0x9FFF or 0x3400 <= code <= 0x4DBF

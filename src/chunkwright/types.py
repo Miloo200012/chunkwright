@@ -67,13 +67,6 @@ class StrategyResult:
         """Characters appearing in more than one chunk (overlap regions)."""
         return sum(c.char_length for c in self.chunks) - self.coverage_chars
 
-    @property
-    def coverage_ratio(self) -> float:
-        if not self.chunks:
-            return 0.0
-        doc_len = max(c.end for c in self.chunks)
-        return self.coverage_chars / doc_len if doc_len else 0.0
-
 
 def build_chunk(
     index: int,

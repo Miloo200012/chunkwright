@@ -52,10 +52,29 @@ def run(
     if not document.exists():
         console.print(f"[red]文件不存在：{document}[/red]")
         raise typer.Exit(code=1)
+    if document.is_dir():
+        console.print(f"[red]路径是一个目录，请指定文件：{document}[/red]")
+        raise typer.Exit(code=1)
 
     # utf-8-sig transparently strips a BOM if present (common on Windows);
     # behaves identically to utf-8 for BOM-less files.
-    text = document.read_text(encoding="utf-8-sig")
+    try:
+        text = document.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        console.print(
+            f"[red]文件不是 UTF-8 编码（{exc.reason}）。[/red]\n"
+            "[yellow]ChunkWright 仅支持 UTF-8（含 BOM）。"
+            "GBK/GB18030 等编码请先转换：[/yellow]\n"
+            "[dim]  iconv -f GBK -t UTF-8 input.txt > output.txt[/dim]"
+        )
+        raise typer.Exit(code=1) from exc
+    except PermissionError as exc:
+        console.print(f"[red]没有权限读取文件：{document}[/red]")
+        raise typer.Exit(code=1) from exc
+    except OSError as exc:
+        console.print(f"[red]读取文件失败：{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
     if not text.strip():
         console.print("[red]文档为空。[/red]")
         raise typer.Exit(code=1)
@@ -70,9 +89,13 @@ def run(
     labels = describe_strategies()
 
     results: list[StrategyResult] = []
-    for name in selected:
-        chunker = get_chunker(name, chunk_size=chunk_size, overlap=overlap)
-        results.append(chunker.chunk(text, counter))
+    try:
+        for name in selected:
+            chunker = get_chunker(name, chunk_size=chunk_size, overlap=overlap)
+            results.append(chunker.chunk(text, counter))
+    except ValueError as exc:
+        console.print(f"[red]参数错误：{exc}[/red]")
+        raise typer.Exit(code=1) from exc
 
     write_report(text, results, report, labels=labels, doc_name=document.name)
 
@@ -97,9 +120,9 @@ def run(
     if counter.method == "heuristic":
         install_cmd = escape('pip install "chunkwright[tiktoken]"')
         console.print(
-            f"[yellow]提示：正在使用启发式 token 计数（误差约 10-20%）。"
-            f"如需精确计数请安装 tiktoken：{install_cmd}"
-            f"（首次使用需联网下载编码文件）。[/yellow]"
+            "[yellow]提示：正在使用启发式 token 计数（误差可达 ±50%，对生僻字/emoji "
+            f"偏差更大）。如需精确计数请安装 tiktoken：{install_cmd}"
+            "（首次使用需联网下载编码文件）。[/yellow]"
         )
     else:
         console.print("[dim]token 计数方式：tiktoken 精确计数[/dim]")

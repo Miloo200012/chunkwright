@@ -20,6 +20,33 @@ from chunkwright.tokens import TokenCounter
 from chunkwright.types import Chunk, StrategyResult, build_chunk
 
 _ATX_HEADING_RE = re.compile(r"^(#{1,6})\s+\S.*$", re.MULTILINE)
+_FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,}).*$", re.MULTILINE)
+
+
+def _fenced_spans(text: str) -> list[tuple[int, int]]:
+    """Return (start, end) spans of fenced code blocks.
+
+    Handles ``` and ~~~ fences; the closing fence must use the same
+    character and be at least as long as the opening one. Content inside
+    a fence is code, not Markdown, so ``#`` lines in it are comments.
+    """
+    spans: list[tuple[int, int]] = []
+    open_match: re.Match | None = None
+    for m in _FENCE_RE.finditer(text):
+        marker = m.group(1)
+        if open_match is None:
+            open_match = m
+        elif marker[0] == open_match.group(1)[0] and len(marker) >= len(open_match.group(1)):
+            spans.append((open_match.start(), m.end()))
+            open_match = None
+    if open_match is not None:
+        # Unterminated fence: treat the rest of the document as code.
+        spans.append((open_match.start(), len(text)))
+    return spans
+
+
+def _in_spans(pos: int, spans: list[tuple[int, int]]) -> bool:
+    return any(start <= pos < end for start, end in spans)
 
 
 class MarkdownChunker(BaseChunker):
@@ -29,7 +56,8 @@ class MarkdownChunker(BaseChunker):
         if not text:
             return self._make_result([], counter)
 
-        matches = list(_ATX_HEADING_RE.finditer(text))
+        fenced = _fenced_spans(text)
+        matches = [m for m in _ATX_HEADING_RE.finditer(text) if not _in_spans(m.start(), fenced)]
         if not matches:
             # No headings: fall back to recursive over the whole text.
             return self._fallback(text, counter)
@@ -55,9 +83,7 @@ class MarkdownChunker(BaseChunker):
                 idx += 1
             else:
                 # Oversized section: split with recursive, keep offsets.
-                sub = RecursiveChunker(self.chunk_size, self.overlap).chunk(
-                    piece, counter
-                )
+                sub = RecursiveChunker(self.chunk_size, self.overlap).chunk(piece, counter)
                 for c in sub.chunks:
                     chunks.append(
                         build_chunk(
@@ -74,7 +100,6 @@ class MarkdownChunker(BaseChunker):
     def _fallback(self, text: str, counter: TokenCounter) -> StrategyResult:
         sub = RecursiveChunker(self.chunk_size, self.overlap).chunk(text, counter)
         chunks = [
-            build_chunk(i, c.text, c.start, self.name, counter)
-            for i, c in enumerate(sub.chunks)
+            build_chunk(i, c.text, c.start, self.name, counter) for i, c in enumerate(sub.chunks)
         ]
         return self._make_result(chunks, counter)

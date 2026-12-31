@@ -9,7 +9,10 @@ from chunkwright.tokens import TokenCounter
 
 def _make_results(text: str) -> list:
     counter = TokenCounter(prefer_exact=False)
-    return [get_chunker(name, chunk_size=30, overlap=5).chunk(text, counter) for name in ("fixed", "markdown")]
+    return [
+        get_chunker(name, chunk_size=30, overlap=5).chunk(text, counter)
+        for name in ("fixed", "markdown")
+    ]
 
 
 class TestRenderReport:
@@ -35,7 +38,7 @@ class TestRenderReport:
         text = "恶意</script>注入尝试"
         html = render_report(text, _make_results(text))
         # The injected closing tag must be neutralized inside the JSON blob
-        assert '恶意</script>注入' not in html.split("const DATA = ")[1].split(";")[0]
+        assert "恶意</script>注入" not in html.split("const DATA = ")[1].split(";")[0]
 
     def test_empty_results(self) -> None:
         html = render_report("文本", [])

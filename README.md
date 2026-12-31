@@ -56,7 +56,7 @@ Open `report.html` in a browser. You will see:
 - Hover any region to see which chunk it belongs to and its token count
 - Tabs at the top to switch between strategies
 
-Sample report: [`examples/demo-report.html`](examples/demo-report.html) — generated from `examples/sample_zh.md` (download and open locally; GitHub renders HTML as source).
+Sample report: [`examples/demo-report.html`](examples/demo-report.html) — generated from `examples/sample_zh.md` with `--chunk-size 300 --overlap 20` (download and open locally; GitHub renders HTML as source).
 
 ### CLI reference
 
@@ -105,12 +105,14 @@ from chunkwright.report import write_report
 from chunkwright.tokens import TokenCounter
 
 text = open("doc.md", encoding="utf-8").read()
-counter = TokenCounter()          # heuristic by default; uses tiktoken if installed
+counter = TokenCounter()  # heuristic by default; uses tiktoken if installed
 
-results = [get_chunker(name, chunk_size=512, overlap=50).chunk(text, counter)
-           for name in ("recursive", "markdown")]
+results = [
+    get_chunker(name, chunk_size=512, overlap=50).chunk(text, counter)
+    for name in ("recursive", "markdown")
+]
 
-write_report(text, results, "report.html")   # self-contained HTML
+write_report(text, results, "report.html")  # self-contained HTML
 ```
 
 ### Environment variables
@@ -118,6 +120,15 @@ write_report(text, results, "report.html")   # self-contained HTML
 | Variable | Effect |
 |---|---|
 | `CHUNKWRIGHT_NO_TIKTOKEN=1` | Skip tiktoken entirely (useful offline / air-gapped) |
+
+### Known limitations
+
+Read this before relying on the numbers:
+
+- **UTF-8 only.** Input must be UTF-8 (with or without BOM). GBK / GB18030 / Big5 files are rejected with a hint — convert first, e.g. `iconv -f GBK -t UTF-8 input.txt > output.txt`.
+- **Heuristic token counts are rough.** Without `tiktoken`, the estimate is a per-character cost model, accurate to roughly ±50% on typical text and worse on rare characters or emoji. Install the `tiktoken` extra when you need billing-grade numbers.
+- **`--overlap` is a target, not a guarantee.** Overlap is realized at the granularity of the strategy's atomic units (sentences, clauses, hard character runs). The actual overlap is the attainable value closest to your setting, which is usually *at or above* it — the tool prefers duplicating a little context over dropping it. The report shows the real overlap so you can verify.
+- **Not on PyPI yet.** Install from source for now.
 
 ---
 
@@ -165,7 +176,7 @@ chunkwright run examples/sample_zh.md --report report.html
 - 鼠标悬停任意区域，显示它属于哪个 chunk、token 数是多少
 - 顶部标签页随时切换策略
 
-示例报告：[`examples/demo-report.html`](examples/demo-report.html)（由 `examples/sample_zh.md` 生成；GitHub 会把 HTML 显示为源码，下载到本地打开即可看到效果）。
+示例报告：[`examples/demo-report.html`](examples/demo-report.html)（由 `examples/sample_zh.md` 以 `--chunk-size 300 --overlap 20` 生成；GitHub 会把 HTML 显示为源码，下载到本地打开即可看到效果）。
 
 ### 命令行参数
 
@@ -214,12 +225,14 @@ from chunkwright.report import write_report
 from chunkwright.tokens import TokenCounter
 
 text = open("doc.md", encoding="utf-8").read()
-counter = TokenCounter()          # 默认启发式；装了 tiktoken 自动精确
+counter = TokenCounter()  # 默认启发式；装了 tiktoken 自动精确
 
-results = [get_chunker(name, chunk_size=512, overlap=50).chunk(text, counter)
-           for name in ("recursive", "markdown")]
+results = [
+    get_chunker(name, chunk_size=512, overlap=50).chunk(text, counter)
+    for name in ("recursive", "markdown")
+]
 
-write_report(text, results, "report.html")   # 自包含 HTML
+write_report(text, results, "report.html")  # 自包含 HTML
 ```
 
 ### 环境变量
@@ -227,6 +240,15 @@ write_report(text, results, "report.html")   # 自包含 HTML
 | 变量 | 作用 |
 |---|---|
 | `CHUNKWRIGHT_NO_TIKTOKEN=1` | 完全跳过 tiktoken（离线/内网环境推荐） |
+
+### 已知限制
+
+依赖这里的数字之前请先读一遍：
+
+- **仅支持 UTF-8。** 输入必须是 UTF-8 编码（带不带 BOM 都可以）。GBK / GB18030 / Big5 文件会被拒绝并给出提示——请先转换，例如 `iconv -f GBK -t UTF-8 input.txt > output.txt`。
+- **启发式 token 数只是估算。** 不装 `tiktoken` 时使用按字符计价的模型，普通文本误差约 ±50%，生僻字和 emoji 偏差更大。需要计费级精度请安装 `tiktoken` extra。
+- **`--overlap` 是目标值，不是保证值。** 重叠在策略原子单元（句子、子句、硬切字符段）的粒度上实现，实际重叠是能达到的最接近设定值的数值，通常 **≥ 设定值**——宁可多重复一点上下文，也不丢上下文。报告里显示的是真实重叠，可以自行核对。
+- **尚未发布到 PyPI。** 目前请从源码安装。
 
 ## License
 

@@ -32,9 +32,3 @@ class FixedChunker(BaseChunker):
                 break
             start = end - self.overlap
         return self._make_result(chunks, counter)
-
-
-class SlidingWindowChunker(FixedChunker):
-    """Alias of :class:`FixedChunker` with the classic name."""
-
-    name = "sliding"

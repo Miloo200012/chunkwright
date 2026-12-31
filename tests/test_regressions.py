@@ -45,27 +45,19 @@ class TestOversizedSingleSentence:
 
     LONG = "这是一个非常非常长的句子没有标点" * 20 + "。"
 
-    def test_sentence_strategy_splits_oversized_sentence(
-        self, counter: TokenCounter
-    ) -> None:
-        result = get_chunker("sentence", chunk_size=50, overlap=0).chunk(
-            self.LONG, counter
-        )
+    def test_sentence_strategy_splits_oversized_sentence(self, counter: TokenCounter) -> None:
+        result = get_chunker("sentence", chunk_size=50, overlap=0).chunk(self.LONG, counter)
         assert result.chunk_count > 1
         assert all(c.char_length <= 50 for c in result.chunks)
 
     def test_all_chunks_within_bound(self, counter: TokenCounter) -> None:
-        result = get_chunker("sentence", chunk_size=30, overlap=0).chunk(
-            self.LONG, counter
-        )
+        result = get_chunker("sentence", chunk_size=30, overlap=0).chunk(self.LONG, counter)
         assert result.max_tokens > 0
         for c in result.chunks:
             assert c.char_length <= 30
 
     def test_reconstructs_coverage(self, counter: TokenCounter) -> None:
-        result = get_chunker("sentence", chunk_size=50, overlap=0).chunk(
-            self.LONG, counter
-        )
+        result = get_chunker("sentence", chunk_size=50, overlap=0).chunk(self.LONG, counter)
         # With zero overlap, chunks must cover the whole sentence.
         covered = result.coverage_chars
         assert covered == len(self.LONG)
@@ -94,9 +86,7 @@ class TestLabelEscaping:
     def test_malicious_label_is_neutralized(self, counter: TokenCounter) -> None:
         text = "内容。"
         results = [get_chunker("fixed", chunk_size=10, overlap=0).chunk(text, counter)]
-        html_out = render_report(
-            text, results, labels={"fixed": "<script>alert(1)</script>"}
-        )
+        html_out = render_report(text, results, labels={"fixed": "<script>alert(1)</script>"})
         assert "<script>alert(1)</script>" not in html_out
 
     def test_normal_label_still_visible(self, counter: TokenCounter) -> None:

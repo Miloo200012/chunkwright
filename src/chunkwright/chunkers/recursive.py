@@ -72,30 +72,56 @@ class RecursiveChunker(BaseChunker):
             if self.overlap <= 0:
                 i = j + 1
             else:
+                # Walk back collecting pieces; stop at the piece set whose
+                # total is closest to `overlap` (prefer not exceeding it,
+                # fall back to the first set that does when nothing fits).
                 k = j
                 covered = 0
-                while k - 1 > i and covered < self.overlap:
+                best_k = j
+                best_diff = abs(covered - self.overlap)
+                while k - 1 > i:
                     k -= 1
                     covered += pieces[k][1] - pieces[k][0]
-                i = max(k, i + 1)
+                    diff = abs(covered - self.overlap)
+                    if diff < best_diff:
+                        best_diff = diff
+                        best_k = k
+                    if covered >= self.overlap:
+                        break
+                i = max(best_k, i + 1)
 
         return self._make_result(chunks, counter)
 
     def _split_pieces(self, text: str) -> list[tuple[int, int]]:
         """Split the whole document into atomic (start, end) pieces.
 
-        Pieces never exceed ``chunk_size`` unless they are unsplittable
-        (a single token longer than chunk_size), in which case they are
-        hard-split by character.
+        Pieces target a length no larger than ``_piece_target`` so the
+        overlap step-back in :meth:`chunk` has fine granularity. A piece
+        only exceeds it when no separator can split it further (an
+        unsplittable run), in which case it is hard-split by character.
         """
-        if len(text) <= self.chunk_size:
+        if len(text) <= self._piece_target():
             return [(0, len(text))]
         return self._recursive_split(text, 0, offset=0)
 
-    def _recursive_split(
-        self, text: str, sep_idx: int, offset: int
-    ) -> list[tuple[int, int]]:
-        if len(text) <= self.chunk_size:
+    def _piece_target(self) -> int:
+        """Max length of an atomic piece.
+
+        Kept well below chunk_size so that overlap look-back can approach
+        the requested value instead of jumping by whole paragraphs, and so
+        that an oversized sentence can actually be broken up. Clamped to
+        at most half of chunk_size (and at least 4) so a piece never
+        crowds out the window: the previous hard floor of 32 made pieces
+        *larger* than a small chunk_size, which silently disabled overlap
+        and let a single sentence exceed the limit.
+        """
+        floor = max(4, self.chunk_size // 2)
+        wanted = self.overlap * 2 or self.chunk_size // 4
+        return max(4, min(floor, wanted))
+
+    def _recursive_split(self, text: str, sep_idx: int, offset: int) -> list[tuple[int, int]]:
+        target = self._piece_target()
+        if len(text) <= target:
             return [(offset, offset + len(text))]
 
         if sep_idx >= len(_SEPARATORS):
@@ -128,10 +154,13 @@ class RecursiveChunker(BaseChunker):
         return parts
 
     def _char_split(self, text: str, offset: int) -> list[tuple[int, int]]:
+        # Fine-grained hard split so overlap look-back has room to work
+        # even on punctuation-free runs (OCR output, transcripts, ...).
+        step = max(4, self._piece_target() // 2)
         out: list[tuple[int, int]] = []
         start = 0
         while start < len(text):
-            end = min(start + self.chunk_size, len(text))
+            end = min(start + step, len(text))
             out.append((offset + start, offset + end))
             start = end
         return out

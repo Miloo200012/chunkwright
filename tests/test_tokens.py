@@ -1,6 +1,6 @@
 """Tests for CJK-aware token counting."""
 
-from chunkwright.tokens import TokenCounter, cjk_ratio
+from chunkwright.tokens import TokenCounter
 
 
 class TestHeuristicCounting:
@@ -35,19 +35,18 @@ class TestHeuristicCounting:
     def test_fullwidth_punctuation_counts(self) -> None:
         assert self.counter.count("。") == 1
 
+    def test_kana_counts_as_one_token(self) -> None:
+        # Hiragana / Katakana now priced at 1.0, not 0.25 (ASCII fallback)
+        assert self.counter.count("これは") == 3
+        assert self.counter.count("カタカナ") == 4
 
-class TestCjkRatio:
-    def test_pure_chinese(self) -> None:
-        assert cjk_ratio("中文") == 1.0
+    def test_bopomofo_counts_as_one_token(self) -> None:
+        assert self.counter.count("ㄅㄆ") == 2
 
-    def test_pure_english(self) -> None:
-        assert cjk_ratio("abc") == 0.0
-
-    def test_mixed(self) -> None:
-        assert abs(cjk_ratio("中a") - 0.5) < 1e-9
-
-    def test_empty(self) -> None:
-        assert cjk_ratio("") == 0.0
+    def test_astral_chars_priced_higher(self) -> None:
+        # Emoji / CJK Ext-B are astral (2 UTF-16 units), priced at 2.0
+        assert self.counter.count("😀") == 2
+        assert self.counter.count("𠀀") == 2
 
 
 class TestExactCounting:

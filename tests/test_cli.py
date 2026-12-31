@@ -59,9 +59,7 @@ class TestRunCommand:
     def test_empty_file_fails(self, tmp_path: Path) -> None:
         doc = tmp_path / "empty.md"
         doc.write_text("", encoding="utf-8")
-        result = runner.invoke(
-            app, ["run", str(doc), "-r", str(tmp_path / "r.html")]
-        )
+        result = runner.invoke(app, ["run", str(doc), "-r", str(tmp_path / "r.html")])
         assert result.exit_code == 1
 
     def test_heuristic_notice_printed(self, tmp_path: Path) -> None:

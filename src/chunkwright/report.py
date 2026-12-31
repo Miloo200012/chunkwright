@@ -414,6 +414,24 @@ def _strategy_payload(result: StrategyResult, label: str) -> dict:
     }
 
 
+def _utf16_map(document: str) -> list[int]:
+    """Map Python code-point index -> JS UTF-16 unit index.
+
+    Python strings index by code point; JS strings index by UTF-16 code
+    units. Every character above U+FFFF (emoji, CJK Extension B, etc.)
+    occupies two UTF-16 units, so raw offsets diverge after the first such
+    character. ``result[cp]`` is the UTF-16 offset of code point ``cp``;
+    the list has ``len(document) + 1`` entries.
+    """
+    mapping = [0] * (len(document) + 1)
+    u16 = 0
+    for cp, ch in enumerate(document):
+        mapping[cp] = u16
+        u16 += 2 if ord(ch) > 0xFFFF else 1
+    mapping[len(document)] = u16
+    return mapping
+
+
 def render_report(
     document: str,
     results: list[StrategyResult],
@@ -425,11 +443,20 @@ def render_report(
     # Labels flow into two sinks: the JSON blob (rendered via textContent in
     # JS, safe) and direct template interpolation (escaped with |e in the
     # template). Keep the raw value here.
-    strategies = [
-        _strategy_payload(r, labels.get(r.name, r.name)) for r in results
-    ]
+    strategies = [_strategy_payload(r, labels.get(r.name, r.name)) for r in results]
     total_chunks = sum(s["chunk_count"] for s in strategies)
     token_method = results[0].token_method if results else "heuristic"
+
+    # Convert every offset to UTF-16 units so JS string indexing matches
+    # Python code-point positions even with emoji / astral characters.
+    u16 = _utf16_map(document)
+    for s in strategies:
+        for c in s["chunks"]:
+            c["start"] = u16[c["start"]]
+            c["end"] = u16[c["end"]]
+        for seg in s["segments"]:
+            seg["start"] = u16[seg["start"]]
+            seg["end"] = u16[seg["end"]]
 
     data_json = json.dumps(
         {"document": document, "strategies": strategies},

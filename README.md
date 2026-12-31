@@ -95,7 +95,13 @@ chunkwright strategies
 | `fixed` | Split at fixed character intervals with overlap | Uniform baselines |
 | `recursive` | Separator-priority ladder (paragraph → Chinese sentence → clause → char) | General default |
 | `sentence` | Split on Chinese/English sentence boundaries, pack sentences up to size | Prose-heavy documents |
-| `markdown` | Split on heading levels; content stays with its heading | Structured docs, wikis |
+| `markdown` | Split on ATX headings (`#`–`######`, up to 3 leading spaces); each chunk carries its heading in `Chunk.heading`; body-less parent headings are folded into their first child section | Structured docs, wikis |
+
+Notes on the strategies:
+
+- On Chinese prose whose sentences are shorter than the chunk size, `recursive` and `sentence` often produce **identical** output — both end up packing whole sentences. They diverge on long unpunctuated runs, where `sentence` keeps sentence boundaries and `recursive` drops to clause/character splitting.
+- `markdown` does **not** recognise Setext headings (`===` / `---` underlines). A file with only Setext headings falls back to `recursive` for the whole document.
+- `Chunk.heading` is metadata: `text`/`start`/`end` still point at the exact source span. Use `Chunk.context_text` to get heading + body as a RAG pipeline would embed it; `token_count` already includes the heading.
 
 ### Use as a library
 
@@ -105,14 +111,16 @@ from chunkwright.report import write_report
 from chunkwright.tokens import TokenCounter
 
 text = open("doc.md", encoding="utf-8").read()
-counter = TokenCounter()  # heuristic by default; uses tiktoken if installed
+counter = TokenCounter()  # auto: exact via tiktoken if installed, else heuristic
 
 results = [
     get_chunker(name, chunk_size=512, overlap=50).chunk(text, counter)
     for name in ("recursive", "markdown")
 ]
 
-write_report(text, results, "report.html")  # self-contained HTML
+write_report(
+    text, results, "report.html", params="chunk_size=512 overlap=50"
+)  # self-contained HTML
 ```
 
 ### Environment variables
@@ -127,7 +135,7 @@ Read this before relying on the numbers:
 
 - **UTF-8 only.** Input must be UTF-8 (with or without BOM). GBK / GB18030 / Big5 files are rejected with a hint — convert first, e.g. `iconv -f GBK -t UTF-8 input.txt > output.txt`.
 - **Heuristic token counts are rough.** Without `tiktoken`, the estimate is a per-character cost model, accurate to roughly ±50% on typical text and worse on rare characters or emoji. Install the `tiktoken` extra when you need billing-grade numbers.
-- **`--overlap` is a target, not a guarantee.** Overlap is realized at the granularity of the strategy's atomic units (sentences, clauses, hard character runs). The actual overlap is the attainable value closest to your setting, which is usually *at or above* it — the tool prefers duplicating a little context over dropping it. The report shows the real overlap so you can verify.
+- **`--overlap` is a target, not a guarantee.** Overlap is realized at the granularity of the strategy's atomic units (sentences, clauses, hard character runs), so the actual value is the attainable one *closest* to your setting — it can land somewhat below or above it. The report shows the real overlap so you can verify. The `markdown` strategy only applies overlap when a single section exceeds `--chunk-size`; otherwise sections are emitted whole with no overlap between them.
 - **Not on PyPI yet.** Install from source for now.
 
 ---
@@ -215,7 +223,13 @@ chunkwright strategies
 | `fixed` | 按固定字符间隔切分，带重叠 | 基线对照 |
 | `recursive` | 分隔符优先级阶梯：段落 → 中文句子 → 子句 → 字符 | 通用默认 |
 | `sentence` | 按中英文句子边界切分，按大小打包句子 | 散文类文档 |
-| `markdown` | 按标题层级切分，内容归属其标题 | 结构化文档、wiki |
+| `markdown` | 按 ATX 标题切分（`#`–`######`，允许最多 3 个前导空格）；每个 chunk 的 `Chunk.heading` 携带所属标题；没有正文的父标题折叠进第一个子节 | 结构化文档、wiki |
+
+策略说明：
+
+- 中文散文的句子通常短于 chunk 大小，此时 `recursive` 和 `sentence` 经常产出**完全相同**的结果——两者都是在打包整句。只有在无标点长段上才会分化：`sentence` 保持句子边界，`recursive` 降到子句/字符切分。
+- `markdown` **不识别** Setext 标题（`===` / `---` 下划线）。只有 Setext 标题的文件会整体退回 `recursive`。
+- `Chunk.heading` 是元数据：`text`/`start`/`end` 仍指向原文精确区间。RAG 场景用 `Chunk.context_text` 拿到「标题 + 正文」；`token_count` 已包含标题开销。
 
 ### 当库用
 
@@ -225,14 +239,14 @@ from chunkwright.report import write_report
 from chunkwright.tokens import TokenCounter
 
 text = open("doc.md", encoding="utf-8").read()
-counter = TokenCounter()  # 默认启发式；装了 tiktoken 自动精确
+counter = TokenCounter()  # 自动：装了 tiktoken 就精确计数，否则启发式
 
 results = [
     get_chunker(name, chunk_size=512, overlap=50).chunk(text, counter)
     for name in ("recursive", "markdown")
 ]
 
-write_report(text, results, "report.html")  # 自包含 HTML
+write_report(text, results, "report.html", params="chunk_size=512 overlap=50")  # 自包含 HTML
 ```
 
 ### 环境变量
@@ -247,7 +261,7 @@ write_report(text, results, "report.html")  # 自包含 HTML
 
 - **仅支持 UTF-8。** 输入必须是 UTF-8 编码（带不带 BOM 都可以）。GBK / GB18030 / Big5 文件会被拒绝并给出提示——请先转换，例如 `iconv -f GBK -t UTF-8 input.txt > output.txt`。
 - **启发式 token 数只是估算。** 不装 `tiktoken` 时使用按字符计价的模型，普通文本误差约 ±50%，生僻字和 emoji 偏差更大。需要计费级精度请安装 `tiktoken` extra。
-- **`--overlap` 是目标值，不是保证值。** 重叠在策略原子单元（句子、子句、硬切字符段）的粒度上实现，实际重叠是能达到的最接近设定值的数值，通常 **≥ 设定值**——宁可多重复一点上下文，也不丢上下文。报告里显示的是真实重叠，可以自行核对。
+- **`--overlap` 是目标值，不是保证值。** 重叠在策略原子单元（句子、子句、硬切字符段）的粒度上实现，实际值是能达到的**最接近**设定值的数值——可能略低也可能略高。报告里显示的是真实重叠，可以自行核对。`markdown` 策略只在单个 section 超过 `--chunk-size` 时才应用 overlap；否则 section 整段输出，之间没有重叠。
 - **尚未发布到 PyPI。** 目前请从源码安装。
 
 ## License

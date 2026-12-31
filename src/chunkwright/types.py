@@ -9,7 +9,14 @@ from chunkwright.tokens import TokenCounter
 
 @dataclass(frozen=True)
 class Chunk:
-    """One produced chunk with its position in the source text."""
+    """One produced chunk with its position in the source text.
+
+    ``heading`` carries the Markdown heading context the chunk belongs to
+    (``None`` for non-heading strategies). When set, ``token_count``
+    includes the heading, because that is the text a RAG pipeline would
+    actually embed — while ``text``/``start``/``end`` still point at the
+    exact source span so the report can highlight it.
+    """
 
     index: int
     text: str
@@ -17,10 +24,18 @@ class Chunk:
     end: int
     token_count: int
     strategy: str
+    heading: str | None = None
 
     @property
     def char_length(self) -> int:
         return self.end - self.start
+
+    @property
+    def context_text(self) -> str:
+        """The text a downstream consumer should embed: heading + body."""
+        if self.heading and not self.text.startswith(self.heading):
+            return f"{self.heading}\n{self.text}"
+        return self.text
 
 
 @dataclass(frozen=True)
@@ -74,13 +89,23 @@ def build_chunk(
     start: int,
     strategy: str,
     counter: TokenCounter,
+    heading: str | None = None,
 ) -> Chunk:
-    """Build a Chunk, computing token count via ``counter``."""
+    """Build a Chunk, computing token count via ``counter``.
+
+    When ``heading`` is given and not already part of ``text`` the heading
+    is added to the token count, mirroring what a RAG consumer would embed
+    (see :attr:`Chunk.context_text`).
+    """
+    token_text = text
+    if heading and not text.startswith(heading):
+        token_text = f"{heading}\n{text}"
     return Chunk(
         index=index,
         text=text,
         start=start,
         end=start + len(text),
-        token_count=counter.count(text),
+        token_count=counter.count(token_text),
         strategy=strategy,
+        heading=heading,
     )

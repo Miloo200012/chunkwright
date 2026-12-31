@@ -39,7 +39,14 @@ def run(
         help="切分策略，可多次指定。默认全部运行。",
     ),
     chunk_size: int = typer.Option(512, "--chunk-size", help="每个 chunk 的最大字符数"),
-    overlap: int = typer.Option(50, "--overlap", help="相邻 chunk 的重叠字符数"),
+    overlap: int = typer.Option(
+        50,
+        "--overlap",
+        help=(
+            "相邻 chunk 的目标重叠字符数（实际为最接近的可达值；"
+            "markdown 策略仅在单节超过 chunk-size 时生效）"
+        ),
+    ),
     report: Path = typer.Option(
         Path("chunkwright-report.html"),
         "--report",
@@ -97,7 +104,18 @@ def run(
         console.print(f"[red]参数错误：{exc}[/red]")
         raise typer.Exit(code=1) from exc
 
-    write_report(text, results, report, labels=labels, doc_name=document.name)
+    params = f"chunk_size={chunk_size} overlap={overlap}"
+    try:
+        write_report(text, results, report, labels=labels, doc_name=document.name, params=params)
+    except (IsADirectoryError, PermissionError):
+        console.print(
+            f"[red]无法写入报告：{report}[/red]\n"
+            "[yellow]目标是一个目录或没有写权限，请用 --report 指定一个 .html 文件路径。[/yellow]"
+        )
+        raise typer.Exit(code=1) from None
+    except OSError as exc:
+        console.print(f"[red]写入报告失败：{exc}[/red]")
+        raise typer.Exit(code=1) from exc
 
     table = Table(title=f"ChunkWright · {document.name}", show_edge=False)
     table.add_column("策略", style="bold")

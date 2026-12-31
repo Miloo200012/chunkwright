@@ -11,8 +11,8 @@ Chinese run as one giant "word" and drop to character splitting
 immediately — losing every linguistic boundary.
 
 Overlap is realized at piece granularity: each chunk after the first
-starts with the trailing pieces of the previous chunk (at least
-``overlap`` characters' worth when available).
+starts with the trailing pieces of the previous chunk whose total length
+is closest to ``overlap`` (one piece of slack either way).
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ _SEPARATORS: list[str] = [
     "\n\n",  # paragraph
     "\n",  # hard newline
     "。",  # CJK sentence end
+    "．",  # full-width full stop (U+FF0E), used in traditional/Japanese typesetting
     "！",
     "？",
     "；",
@@ -73,8 +74,9 @@ class RecursiveChunker(BaseChunker):
                 i = j + 1
             else:
                 # Walk back collecting pieces; stop at the piece set whose
-                # total is closest to `overlap` (prefer not exceeding it,
-                # fall back to the first set that does when nothing fits).
+                # total is closest to `overlap`. Granularity is one piece,
+                # so the attainable value may land below or above the
+                # target; the report shows the real overlap.
                 k = j
                 covered = 0
                 best_k = j
@@ -109,15 +111,15 @@ class RecursiveChunker(BaseChunker):
 
         Kept well below chunk_size so that overlap look-back can approach
         the requested value instead of jumping by whole paragraphs, and so
-        that an oversized sentence can actually be broken up. Clamped to
-        at most half of chunk_size (and at least 4) so a piece never
-        crowds out the window: the previous hard floor of 32 made pieces
-        *larger* than a small chunk_size, which silently disabled overlap
-        and let a single sentence exceed the limit.
+        that an oversized sentence can actually be broken up. The target
+        is at most half of chunk_size and never exceeds chunk_size itself,
+        so a piece can never crowd out the window. (An earlier hard floor
+        of 32 made pieces *larger* than a small chunk_size, which silently
+        disabled overlap and let a single sentence exceed the limit.)
         """
-        floor = max(4, self.chunk_size // 2)
+        cap = max(1, self.chunk_size // 2)
         wanted = self.overlap * 2 or self.chunk_size // 4
-        return max(4, min(floor, wanted))
+        return max(1, min(cap, wanted, self.chunk_size))
 
     def _recursive_split(self, text: str, sep_idx: int, offset: int) -> list[tuple[int, int]]:
         target = self._piece_target()
@@ -156,7 +158,7 @@ class RecursiveChunker(BaseChunker):
     def _char_split(self, text: str, offset: int) -> list[tuple[int, int]]:
         # Fine-grained hard split so overlap look-back has room to work
         # even on punctuation-free runs (OCR output, transcripts, ...).
-        step = max(4, self._piece_target() // 2)
+        step = max(1, self._piece_target() // 2)
         out: list[tuple[int, int]] = []
         start = 0
         while start < len(text):

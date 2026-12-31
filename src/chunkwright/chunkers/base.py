@@ -24,7 +24,7 @@ class BaseChunker(ABC):
         self.overlap = overlap
 
     @abstractmethod
-    def chunk(self, text: str, counter: TokenCounter) -> StrategyResult:  # noqa: ARG002
+    def chunk(self, text: str, counter: TokenCounter) -> StrategyResult:
         """Split ``text`` into positioned chunks."""
         raise NotImplementedError
 

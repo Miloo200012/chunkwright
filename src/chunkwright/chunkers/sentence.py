@@ -24,8 +24,9 @@ from chunkwright.chunkers.recursive import RecursiveChunker
 from chunkwright.tokens import TokenCounter
 from chunkwright.types import Chunk, StrategyResult, build_chunk
 
-# Sentence-ending punctuation: CJK + ASCII, excluding dots (scanner handles them)
-_TERMINATORS = "。！？!?；;"
+# Sentence-ending punctuation: CJK (incl. full-width ． U+FF0E) + ASCII,
+# excluding the ASCII dot (scanner handles it).
+_TERMINATORS = "。．！？!?；;"
 _CLOSERS = "」』】）)》\u201d\u2019\"'"
 # Known abbreviations whose trailing dot is not a sentence boundary.
 _ABBREVIATIONS = frozenset(
@@ -112,7 +113,7 @@ class SentenceChunker(BaseChunker):
 
     Overlap is expressed in characters and realized at sentence
     granularity: when a chunk is closed, the next one starts with the
-    trailing sentences that account for at least ``overlap`` characters.
+    trailing sentences whose total length is closest to ``overlap``.
     """
 
     name = "sentence"
@@ -157,8 +158,8 @@ class SentenceChunker(BaseChunker):
                 i = j + 1
             else:
                 # Walk back collecting units; stop at the set closest to
-                # `overlap` (prefer not exceeding it, fall back to the
-                # first set that does when nothing fits).
+                # `overlap`. Granularity is one unit, so the attainable
+                # value may land below or above the target.
                 k = j
                 covered = 0
                 best_k = j
@@ -186,7 +187,8 @@ class SentenceChunker(BaseChunker):
         above chunk_size would let it pass through whole and exceed the
         limit).
         """
-        target = max(4, min(self.chunk_size // 2, self.overlap * 2 or self.chunk_size // 4))
+        cap = max(1, self.chunk_size // 2)
+        target = max(1, min(cap, self.overlap * 2 or self.chunk_size // 4, self.chunk_size))
         units: list[tuple[int, int]] = []
         for s, e in _sentence_offsets(text, split_sentences(text)):
             if e - s <= target:

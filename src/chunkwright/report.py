@@ -177,6 +177,7 @@ footer {
     <div class="sub">
       文档 <code>{{ doc_name }}</code> · {{ doc_chars }} 字符
       · token 计数：<code>{{ token_method }}</code>
+      {% if params %}· 参数 <code>{{ params }}</code>{% endif %}
       · 生成时间 {{ generated_at }}
     </div>
   </header>
@@ -314,11 +315,14 @@ function showPanel(seg) {
   panel.appendChild(el("h3", null, "chunk #" + (seg.chunks[0] + 1)));
   const rows = [
     ["所属 chunk", seg.chunks.map(i => "#" + (i + 1)).join(", ")],
-    ["字符区间", first.start + " – " + first.end],
+    ["字符区间", first.cp_start + " – " + first.cp_end + "（码点）"],
     ["字符数", fmtInt(first.char_length)],
     ["token 数", fmtInt(first.token_count)],
     ["重叠", seg.overlap ? "是" : "否"],
   ];
+  if (first.heading) {
+    rows.splice(1, 0, ["所属标题", first.heading.replace(/\\n+/g, " › ")]);
+  }
   rows.forEach(([k, v]) => {
     const r = el("div", "row");
     r.appendChild(el("span", null, k));
@@ -346,15 +350,22 @@ renderCanvas();
 """
 
 
-def _build_segments(chunks: list) -> list[dict]:
+def _build_segments(chunks: list, doc_len: int | None = None) -> list[dict]:
     """Group consecutive positions with identical chunk coverage into segments.
 
     Returns a list of {start, end, chunks: [indices], overlap: bool}.
     Positions covered by no chunk become gap segments (chunks == []).
+
+    ``doc_len`` pins the end of the canvas to the full document so that
+    trailing whitespace dropped by the strategies (they never emit
+    whitespace-only chunks) is still rendered as a gap instead of being
+    silently cut off. Defaults to the last chunk end when unknown.
     """
     if not chunks:
         return []
-    doc_end = max(c.end for c in chunks)
+    doc_end = (
+        max(c.end for c in chunks) if doc_len is None else max(doc_len, max(c.end for c in chunks))
+    )
     coverage: list[list[int]] = [[] for _ in range(doc_end)]
     for i, c in enumerate(chunks):
         for pos in range(c.start, c.end):
@@ -386,15 +397,21 @@ def _build_segments(chunks: list) -> list[dict]:
     return segments
 
 
-def _strategy_payload(result: StrategyResult, label: str) -> dict:
+def _strategy_payload(result: StrategyResult, label: str, doc_len: int | None = None) -> dict:
     chunks = [
         {
             "index": c.index,
             "start": c.start,
             "end": c.end,
+            # Code-point coordinates: kept for display so "字符区间" and
+            # "字符数" agree even on documents with emoji / astral chars.
+            # start/end above are rewritten to UTF-16 units for JS slicing.
+            "cp_start": c.start,
+            "cp_end": c.end,
             "char_length": c.char_length,
             "token_count": c.token_count,
             "text": c.text,
+            "heading": c.heading,
         }
         for c in result.chunks
     ]
@@ -410,7 +427,7 @@ def _strategy_payload(result: StrategyResult, label: str) -> dict:
         "min_tokens": result.min_tokens,
         "duplicated_ratio": (duplicated / total) if total else 0.0,
         "chunks": chunks,
-        "segments": _build_segments(result.chunks),
+        "segments": _build_segments(result.chunks, doc_len),
     }
 
 
@@ -437,15 +454,22 @@ def render_report(
     results: list[StrategyResult],
     labels: dict[str, str] | None = None,
     doc_name: str = "document",
+    params: str | None = None,
 ) -> str:
-    """Render the self-contained HTML report. Returns HTML as a string."""
+    """Render the self-contained HTML report. Returns HTML as a string.
+
+    ``params`` is a short human-readable description of the chunking
+    parameters (e.g. ``"chunk_size=300 overlap=20"``) recorded in the
+    header so an archived report stays self-describing.
+    """
     labels = labels or {}
     # Labels flow into two sinks: the JSON blob (rendered via textContent in
     # JS, safe) and direct template interpolation (escaped with |e in the
     # template). Keep the raw value here.
-    strategies = [_strategy_payload(r, labels.get(r.name, r.name)) for r in results]
+    strategies = [_strategy_payload(r, labels.get(r.name, r.name), len(document)) for r in results]
     total_chunks = sum(s["chunk_count"] for s in strategies)
     token_method = results[0].token_method if results else "heuristic"
+    params = params or ""
 
     # Convert every offset to UTF-16 units so JS string indexing matches
     # Python code-point positions even with emoji / astral characters.
@@ -469,6 +493,7 @@ def render_report(
         doc_name=html.escape(doc_name),
         doc_chars=len(document),
         token_method=token_method,
+        params=params,
         generated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
         strategies=strategies,
         total_chunks=total_chunks,
@@ -483,6 +508,7 @@ def write_report(
     output: Path | str,
     labels: dict[str, str] | None = None,
     doc_name: str | None = None,
+    params: str | None = None,
 ) -> Path:
     """Render and write the report to ``output``. Returns the output path."""
     output = Path(output)
@@ -491,6 +517,7 @@ def write_report(
         results,
         labels=labels,
         doc_name=doc_name or output.name,
+        params=params,
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(html_str, encoding="utf-8")

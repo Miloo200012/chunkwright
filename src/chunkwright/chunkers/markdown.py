@@ -1,13 +1,21 @@
 """Markdown heading-based chunking.
 
-Splits on ATX headings (# .. ######). Each chunk starts at its heading
-and contains everything until the next heading of any level — content
-never bleeds across heading boundaries. Optionally, a chunk larger than
+Splits on ATX headings (# .. ######), including the CommonMark-permitted
+0–3 leading spaces. Each chunk starts at its heading and contains
+everything until the next heading of any level — content never bleeds
+across heading boundaries. Optionally, a chunk larger than
 ``chunk_size`` is further split with the recursive strategy so no chunk
-grows unbounded.
+grows unbounded; every sub-chunk keeps the section heading as context
+(``Chunk.heading``), which is what a RAG pipeline wants to embed alongside
+the body.
 
-This is the right default for wikis, READMEs, design docs, and any
-document whose author already declared its structure.
+A heading immediately followed by a deeper heading (no body of its own)
+is not emitted as an orphan chunk: it is prepended to the next section
+instead, so "## 2. Components" followed by "### 2.1 ..." keeps the parent
+title attached to its first child.
+
+Setext headings (``===`` / ``---`` underlines) are not recognised; use
+ATX headings. The ``--strategy recursive`` fallback handles such files.
 """
 
 from __future__ import annotations
@@ -19,7 +27,8 @@ from chunkwright.chunkers.recursive import RecursiveChunker
 from chunkwright.tokens import TokenCounter
 from chunkwright.types import Chunk, StrategyResult, build_chunk
 
-_ATX_HEADING_RE = re.compile(r"^(#{1,6})\s+\S.*$", re.MULTILINE)
+# Up to 3 leading spaces are allowed before the hashes (CommonMark).
+_ATX_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+\S.*$", re.MULTILINE)
 _FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,}).*$", re.MULTILINE)
 
 
@@ -49,6 +58,16 @@ def _in_spans(pos: int, spans: list[tuple[int, int]]) -> bool:
     return any(start <= pos < end for start, end in spans)
 
 
+def _heading_level(m: re.Match) -> int:
+    return len(m.group(1))
+
+
+def _heading_line(text: str, m: re.Match) -> str:
+    """The heading line itself, without its trailing newline."""
+    end = text.find("\n", m.start())
+    return text[m.start() :] if end == -1 else text[m.start() : end]
+
+
 class MarkdownChunker(BaseChunker):
     name = "markdown"
 
@@ -62,27 +81,57 @@ class MarkdownChunker(BaseChunker):
             # No headings: fall back to recursive over the whole text.
             return self._fallback(text, counter)
 
-        sections: list[tuple[int, int]] = []
-        # Preamble before the first heading is its own chunk (if non-empty).
-        if matches[0].start() > 0:
-            sections.append((0, matches[0].start()))
-
-        for i, m in enumerate(matches):
-            start = m.start()
-            end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-            sections.append((start, end))
-
         chunks: list[Chunk] = []
         idx = 0
-        for start, end in sections:
+
+        # Preamble before the first heading is its own chunk (if non-empty).
+        if matches[0].start() > 0:
+            piece = text[: matches[0].start()]
+            if piece.strip():
+                chunks.append(build_chunk(idx, piece, 0, self.name, counter))
+                idx += 1
+
+        # Build sections, folding a body-less heading into the next one.
+        sections: list[tuple[int, int, str]] = []
+        i = 0
+        n = len(matches)
+        pending_prefix = ""  # heading lines of body-less parents
+        while i < n:
+            m = matches[i]
+            start = m.start()
+            end = matches[i + 1].start() if i + 1 < n else len(text)
+            body_start = m.end()
+            body = text[body_start:end]
+            heading = _heading_line(text, m)
+            level = _heading_level(m)
+
+            # Body-less: the next heading is deeper or equal level and only
+            # whitespace separates them. Attach this heading to the next
+            # section instead of emitting a heading-only chunk.
+            nxt = matches[i + 1] if i + 1 < n else None
+            has_body = bool(body.strip())
+            if not has_body and nxt is not None and _heading_level(nxt) >= level:
+                pending_prefix += text[start:end]
+                i += 1
+                continue
+
+            full_start = start - len(pending_prefix)
+            piece = text[full_start:end]
+            prefix_heading = (pending_prefix + heading).strip()
+            pending_prefix = ""
+            sections.append((full_start, end, prefix_heading))
+            i += 1
+
+        for start, end, heading in sections:
             piece = text[start:end]
             if not piece.strip():
                 continue
             if len(piece) <= self.chunk_size:
-                chunks.append(build_chunk(idx, piece, start, self.name, counter))
+                chunks.append(build_chunk(idx, piece, start, self.name, counter, heading=heading))
                 idx += 1
             else:
-                # Oversized section: split with recursive, keep offsets.
+                # Oversized section: split with recursive, keep offsets, and
+                # give every sub-chunk the heading as context.
                 sub = RecursiveChunker(self.chunk_size, self.overlap).chunk(piece, counter)
                 for c in sub.chunks:
                     chunks.append(
@@ -92,6 +141,7 @@ class MarkdownChunker(BaseChunker):
                             start + c.start,
                             self.name,
                             counter,
+                            heading=heading,
                         )
                     )
                     idx += 1

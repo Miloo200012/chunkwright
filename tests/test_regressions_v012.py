@@ -207,7 +207,7 @@ class TestUnicodePricing:
     def test_kana_not_priced_as_ascii(self) -> None:
         c = TokenCounter(prefer_exact=False)
         # Would be 1 under the ASCII fallback (round(3 * 0.25) = 1);
-        # CJK rate is 0.65 since v0.1.6, so 3 kana -> round(1.95) = 2.
+        # CJK rate is 0.75 since v0.1.8, so 3 kana -> round(2.25) = 2.
         assert c.count("これは") == 2
         # A longer run makes the gap unambiguous: 10 kana -> 6 or 7, never 2 or 3.
         assert c.count("これはカタカナです") >= 6

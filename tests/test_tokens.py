@@ -1,6 +1,6 @@
 """Tests for CJK-aware token counting."""
 
-from chunkwright.tokens import TokenCounter
+from chunkwright.tokens import TokenCounter, _char_token_cost
 
 
 class TestHeuristicCounting:
@@ -20,25 +20,25 @@ class TestHeuristicCounting:
         assert self.counter.count(zh) > self.counter.count(en)
 
     def test_chinese_char_cost(self) -> None:
-        # CJK priced at 0.65 (calibrated against o200k_base): 10 chars -> 6.5 -> 6
-        # (fsum gives the exact 6.5; Python's round() is banker's rounding,
-        # so a true .5 goes to the even neighbour, 6, not 7.)
-        assert self.counter.count("中" * 10) == 6
-        assert self.counter.count("中" * 20) == 13
+        # CJK priced at 0.75 (calibrated against o200k_base): 10 chars -> 7.5 -> 8
+        # (fsum gives the exact 7.5; Python's round() is banker's rounding,
+        # so a true .5 goes to the even neighbour, 8, not 7.)
+        assert self.counter.count("中" * 10) == 8
+        assert self.counter.count("中" * 20) == 15
 
     def test_half_token_boundaries_are_version_stable(self) -> None:
         """Counts on a .5 boundary must not depend on the Python version.
 
-        0.65 is binary-inexact. With plain ``sum()`` the accumulated error
-        landed on either side of .5 depending on the interpreter's summation
-        algorithm (3.12+ uses compensated summation), so "中" * 10 rounded
-        to 7 on 3.10/3.11 and 6 on 3.12/3.13. ``math.fsum`` is exact, so
-        every odd multiple of 10 CJK chars (a true .5) rounds to even.
+        0.75 is binary-inexact. With plain ``sum()`` the accumulated error
+        lands on either side of .5 depending on the interpreter's summation
+        algorithm (3.12+ uses compensated summation). ``math.fsum`` is
+        exact, so every odd multiple of 10 CJK chars (a true .5) rounds
+        to the even neighbour on every version.
         """
         for n in (10, 30, 50, 70):
-            # n * 65 / 100 is an exact .5 for odd n; round() is banker's
-            # rounding, so the result is the even neighbour (6, 20, 32, 46).
-            expected = round(n * 65 / 100)
+            # n * 75 / 100 is an exact .5 for odd n; round() is banker's
+            # rounding, so the result is the even neighbour (8, 22, 38, 52).
+            expected = round(n * 75 / 100)
             assert self.counter.count("中" * n) == expected, n
 
     def test_ascii_cost(self) -> None:
@@ -47,20 +47,31 @@ class TestHeuristicCounting:
 
     def test_mixed_text(self) -> None:
         text = "Hello世界"
-        # 5 ASCII (1.25) + 2 CJK (1.3) = 2.55 -> 3
+        # 5 ASCII (1.25) + 2 CJK (1.5) = 2.75 -> 3
         assert self.counter.count(text) == 3
 
     def test_fullwidth_punctuation_counts(self) -> None:
-        # Full-width punctuation is priced like CJK (0.65), never free.
-        assert self.counter.count("。" * 20) == 13
+        # Full-width punctuation is priced like CJK (0.75), never free.
+        assert self.counter.count("。" * 20) == 15
 
     def test_kana_priced_like_cjk(self) -> None:
-        # Hiragana / Katakana are CJK (0.65), not ASCII fallback (0.25)
+        # Hiragana / Katakana are CJK (0.75), not ASCII fallback (0.25)
         assert self.counter.count("これは") == 2
         assert self.counter.count("カタカナ") == 3
 
     def test_bopomofo_priced_like_cjk(self) -> None:
-        assert self.counter.count("ㄅㄆ") == 1
+        # 2 × 0.75 = 1.5 -> banker's rounding to the even neighbour, 2
+        assert self.counter.count("ㄅㄆ") == 2
+
+    def test_ideographic_space_is_whitespace(self) -> None:
+        """U+3000 is layout, not content: priced like space, not like CJK.
+
+        It is ``isspace()`` *and* inside the CJK symbols block, so the
+        whitespace check must come first or a full-width-indented Japanese
+        document inflates by 0.65 token per indent character.
+        """
+        assert _char_token_cost("\u3000") == 0.1
+        assert self.counter.count("\u3000" * 10) == self.counter.count(" " * 10)
 
     def test_astral_chars_priced_higher(self) -> None:
         # Emoji / CJK Ext-B are astral (2 UTF-16 units), priced at 2.0

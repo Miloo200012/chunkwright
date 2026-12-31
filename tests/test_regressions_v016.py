@@ -364,27 +364,27 @@ def test_recursive_blank_prefix_is_not_a_chunk(counter) -> None:
     assert result.chunks[0].text.strip()
 
 
-# -- token heuristic: CJK 0.65 ----------------------------------------------
+# -- token heuristic: CJK factor -------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("中" * 20, 13),  # 20 × 0.65 = 13
-        ("中文abc", 2),  # 1.3 + 0.75 = 2.05
+        ("中" * 20, 15),  # 20 × 0.75 = 15 (v0.1.8 recalibrated from 0.65)
+        ("中文abc", 2),  # 1.5 + 0.75 = 2.25
         ("a" * 4, 1),  # ASCII unchanged
         ("これは", 2),  # kana follows CJK
-        ("ㄅㄆ", 1),  # bopomofo follows CJK
-        ("，。", 1),  # CJK punctuation follows CJK
+        ("ㄅㄆ", 2),  # bopomofo follows CJK
+        ("，。", 2),  # CJK punctuation follows CJK
     ],
 )
-def test_cjk_cost_065(text: str, expected: int) -> None:
+def test_cjk_cost_calibrated(text: str, expected: int) -> None:
     assert TokenCounter(prefer_exact=False).count(text) == expected
 
 
 def test_ascii_cost_unchanged() -> None:
     assert _char_token_cost("a") == 0.25
-    assert _char_token_cost("中") == 0.65
+    assert _char_token_cost("中") == 0.75
 
 
 # -- encoder cache: failures are not remembered ----------------------------

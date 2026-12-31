@@ -178,6 +178,15 @@ class MarkdownChunker(BaseChunker):
         the heading so that ``context_text`` of every sub-chunk — not just
         the body — stays within ``chunk_size``: a 150-char heading on a
         512 window would otherwise yield 660-char embeddings.
+
+        A heading that is itself too long to serve as context (it would
+        eat half the window or more) is *not* attached to the sub-chunks.
+        It stays in the first sub-chunk's ``text`` — that is where it lives
+        in the source — but prepending it to every sibling would push their
+        ``context_text`` over ``chunk_size`` and leave no room for body.
+        The budget floor of ``chunk_size // 2`` keeps the split granular
+        in that case; without it, a 600-char heading on a 512 window drove
+        the budget to 1 and the section was cut into single characters.
         """
         piece = text[start:end]
         if not piece.strip():
@@ -193,8 +202,14 @@ class MarkdownChunker(BaseChunker):
         # first gets the heading prepended and its context_text must also
         # honour chunk_size. A 150-char heading on a 512 window would
         # otherwise yield 660-char embeddings.
+        floor = max(1, self.chunk_size // 2)
         overhead = len(heading) + 1 if heading else 0
-        budget = max(1, self.chunk_size - overhead)
+        if overhead > self.chunk_size - floor:
+            # Heading alone would leave less than the floor for body: drop
+            # it from the sub-chunks' context rather than cripple the split.
+            heading = None
+            overhead = 0
+        budget = max(floor, self.chunk_size - overhead)
         sub_overlap = min(self.overlap, budget - 1) if budget > 1 else 0
         sub = RecursiveChunker(budget, sub_overlap).chunk(piece, counter)
         for c in sub.chunks:

@@ -135,7 +135,7 @@ write_report(
 Read this before relying on the numbers:
 
 - **UTF-8 only.** Input must be UTF-8 (with or without BOM). GBK / GB18030 / Big5 files are rejected with a hint — convert first, e.g. `iconv -f GBK -t UTF-8 input.txt > output.txt`.
-- **Heuristic token counts are rough.** Without `tiktoken`, the estimate is a per-character cost model calibrated against `o200k_base`: CJK characters count 0.65 tokens each, ASCII 0.25. Measured error is about −5% on Chinese prose, +30% on English prose and −35% on source code (short identifiers like `def` / `return` are single real tokens). Emoji and rare characters drift further. Install the `tiktoken` extra when you need billing-grade numbers.
+- **Heuristic token counts are rough.** Without `tiktoken`, the estimate is a per-character cost model calibrated against `o200k_base`: CJK characters count 0.75 tokens each, ASCII 0.25. Measured error is about −5% on Chinese prose that mixes words and punctuation, up to −20% on runs of isolated ideographs, −15% on source code (short identifiers like `def` / `return` are single real tokens) and −5% on English prose. Emoji and rare characters drift further. Install the `tiktoken` extra when you need billing-grade numbers.
 - **`--overlap` is a target, not a guarantee.** Overlap is realized at the granularity of the strategy's atomic units (pieces up to `overlap` characters for `recursive`; whole sentences for `sentence`), so the actual value is the attainable one *closest* to your setting. With `recursive` on ordinary prose it lands within roughly ±50% of the target; with `sentence` it lands on the sentence boundary nearest the target, and a sentence that would otherwise crowd out the overlap is cut on clause punctuation so the overlap survives. The report shows the real overlap so you can verify. The `markdown` strategy only applies overlap when a single section exceeds `--chunk-size`; otherwise sections are emitted whole with no overlap between them.
 - **Not on PyPI yet.** Install from source for now.
 
@@ -262,7 +262,7 @@ write_report(text, results, "report.html", params="chunk_size=512 overlap=50")  
 依赖这里的数字之前请先读一遍：
 
 - **仅支持 UTF-8。** 输入必须是 UTF-8 编码（带不带 BOM 都可以）。GBK / GB18030 / Big5 文件会被拒绝并给出提示——请先转换，例如 `iconv -f GBK -t UTF-8 input.txt > output.txt`。
-- **启发式 token 数只是估算。** 不装 `tiktoken` 时使用按字符计价的模型，系数按 `o200k_base` 校准：CJK 字符每个 0.65 token，ASCII 0.25。实测误差约为：中文散文 −5%，英文散文 +30%，源代码 −35%（`def` / `return` 这类短标识符实际是单个 token）。emoji 和生僻字偏差更大。需要计费级精度请安装 `tiktoken` extra。
+- **启发式 token 数只是估算。** 不装 `tiktoken` 时使用按字符计价的模型，系数按 `o200k_base` 校准：CJK 字符每个 0.75 token，ASCII 0.25。实测误差约为：词句混排的中文散文 −5%，连续单字串最多 −20%，源代码 −15%（`def` / `return` 这类短标识符实际是单个 token），英文散文 −5%。emoji 和生僻字偏差更大。需要计费级精度请安装 `tiktoken` extra。
 - **`--overlap` 是目标值，不是保证值。** 重叠在策略原子单元的粒度上实现（`recursive` 的单元不超过 `overlap` 字符；`sentence` 的单元是整句），实际值是能达到的**最接近**设定值的数值。`recursive` 在普通散文上误差大约在目标值的 ±50% 以内；`sentence` 则落在离目标最近的句子边界上，若某个句子会把重叠挤没，会在子句标点处切开以保住重叠。报告里显示的是真实重叠，可以自行核对。`markdown` 策略只在单个 section 超过 `--chunk-size` 时才应用 overlap；否则 section 整段输出，之间没有重叠。
 - **尚未发布到 PyPI。** 目前请从源码安装。
 

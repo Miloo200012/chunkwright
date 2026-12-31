@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "chunkwright"
-version = "0.1.7"
+version = "0.1.8"
 description = "Chinese-first document chunking visualizer for RAG pipelines — see exactly where and how your documents are split."
 readme = "README.md"
 requires-python = ">=3.10"

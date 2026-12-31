@@ -64,15 +64,20 @@ class RecursiveChunker(BaseChunker):
             if j >= n - 1:
                 break
 
-            # Next chunk starts with trailing pieces of the current window
-            # covering at least `overlap` chars. Always advance by at least
-            # one piece so the loop terminates.
-            k = j
-            covered = 0
-            while k - 1 > i and covered < self.overlap:
-                k -= 1
-                covered += pieces[k][1] - pieces[k][0]
-            i = max(k, i + 1)
+            # Choose the start of the next window.
+            # - overlap == 0: no overlap at all, start at the next piece.
+            # - overlap  > 0: start at the trailing piece of the current
+            #   window so the two windows share at least `overlap` chars,
+            #   but always advance at least one piece to terminate.
+            if self.overlap <= 0:
+                i = j + 1
+            else:
+                k = j
+                covered = 0
+                while k - 1 > i and covered < self.overlap:
+                    k -= 1
+                    covered += pieces[k][1] - pieces[k][0]
+                i = max(k, i + 1)
 
         return self._make_result(chunks, counter)
 

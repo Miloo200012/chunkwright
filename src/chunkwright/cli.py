@@ -6,6 +6,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from chunkwright import __version__
@@ -52,7 +53,9 @@ def run(
         console.print(f"[red]文件不存在：{document}[/red]")
         raise typer.Exit(code=1)
 
-    text = document.read_text(encoding="utf-8")
+    # utf-8-sig transparently strips a BOM if present (common on Windows);
+    # behaves identically to utf-8 for BOM-less files.
+    text = document.read_text(encoding="utf-8-sig")
     if not text.strip():
         console.print("[red]文档为空。[/red]")
         raise typer.Exit(code=1)
@@ -91,7 +94,15 @@ def run(
         )
     console.print(table)
     console.print(f"[green]报告已生成：[/green]{report}")
-    console.print(f"[dim]token 计数方式：{counter.method}[/dim]")
+    if counter.method == "heuristic":
+        install_cmd = escape('pip install "chunkwright[tiktoken]"')
+        console.print(
+            f"[yellow]提示：正在使用启发式 token 计数（误差约 10-20%）。"
+            f"如需精确计数请安装 tiktoken：{install_cmd}"
+            f"（首次使用需联网下载编码文件）。[/yellow]"
+        )
+    else:
+        console.print("[dim]token 计数方式：tiktoken 精确计数[/dim]")
 
     if open_report:
         import webbrowser
@@ -99,7 +110,7 @@ def run(
         webbrowser.open(report.resolve().as_uri())
 
 
-@app.command()
+@app.command("strategies")
 def strategies_list() -> None:
     """列出所有可用的切分策略。"""
     table = Table(show_edge=False)

@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 
 from chunkwright.chunkers.base import BaseChunker
+from chunkwright.chunkers.recursive import RecursiveChunker
 from chunkwright.tokens import TokenCounter
 from chunkwright.types import Chunk, StrategyResult, build_chunk
 
@@ -145,20 +146,43 @@ class SentenceChunker(BaseChunker):
             end_char = offsets[j - 1][1]
             piece = text[start_char:end_char]
             if piece.strip():
-                chunks.append(build_chunk(idx, piece, start_char, self.name, counter))
-                idx += 1
+                if len(piece) <= self.chunk_size:
+                    chunks.append(build_chunk(idx, piece, start_char, self.name, counter))
+                    idx += 1
+                else:
+                    # A single sentence longer than chunk_size: fall back to
+                    # the clause/char ladder to hard-split it (still labeled
+                    # as the sentence strategy).
+                    sub = RecursiveChunker(self.chunk_size, self.overlap).chunk(
+                        piece, counter
+                    )
+                    for c in sub.chunks:
+                        chunks.append(
+                            build_chunk(
+                                idx,
+                                c.text,
+                                start_char + c.start,
+                                self.name,
+                                counter,
+                            )
+                        )
+                        idx += 1
 
             if j >= n:
                 break
 
-            # Next chunk starts with trailing sentences covering at least
-            # `overlap` chars. Always advance at least one sentence so the
-            # loop terminates even with zero overlap or one giant sentence.
-            k = j - 1
-            covered = 0
-            while k - 1 > i and covered < self.overlap:
-                k -= 1
-                covered += offsets[k][1] - offsets[k][0]
-            i = max(k, i + 1)
+            # Choose the start of the next window.
+            # - overlap == 0: no overlap, start at the next sentence.
+            # - overlap  > 0: share trailing sentences worth >= overlap chars,
+            #   always advancing at least one sentence to terminate.
+            if self.overlap <= 0:
+                i = j
+            else:
+                k = j - 1
+                covered = 0
+                while k - 1 > i and covered < self.overlap:
+                    k -= 1
+                    covered += offsets[k][1] - offsets[k][0]
+                i = max(k, i + 1)
 
         return self._make_result(chunks, counter)

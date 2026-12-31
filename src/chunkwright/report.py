@@ -202,7 +202,7 @@ footer {
       <tbody>
         {% for s in strategies %}
         <tr>
-          <td>{{ s.label }}（{{ s.name }}）</td>
+          <td>{{ s.label | e }}（{{ s.name }}）</td>
           <td>{{ s.chunk_count }}</td>
           <td>{{ "%.1f" | format(s.avg_tokens) }}</td>
           <td>{{ s.max_tokens }}</td>
@@ -422,6 +422,9 @@ def render_report(
 ) -> str:
     """Render the self-contained HTML report. Returns HTML as a string."""
     labels = labels or {}
+    # Labels flow into two sinks: the JSON blob (rendered via textContent in
+    # JS, safe) and direct template interpolation (escaped with |e in the
+    # template). Keep the raw value here.
     strategies = [
         _strategy_payload(r, labels.get(r.name, r.name)) for r in results
     ]
@@ -450,11 +453,12 @@ def render_report(
 def write_report(
     document: str,
     results: list[StrategyResult],
-    output: Path,
+    output: Path | str,
     labels: dict[str, str] | None = None,
     doc_name: str | None = None,
 ) -> Path:
     """Render and write the report to ``output``. Returns the output path."""
+    output = Path(output)
     html_str = render_report(
         document,
         results,

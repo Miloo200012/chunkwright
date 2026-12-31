@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -329,7 +330,10 @@ function showPanel(seg) {
   }
   if (seg.overlap && seg.chunks.length >= 2) {
     const a = s.chunks[seg.chunks[0]], b = s.chunks[seg.chunks[1]];
-    rows.splice(rows.length - 1, 0, ["重叠字符", fmtInt(a.end - b.start)]);
+    // Code-point coordinates, to agree with "字符区间" / "字符数" above
+    // (start/end are UTF-16 units for JS slicing and differ once the
+    // document contains an astral character).
+    rows.splice(rows.length - 1, 0, ["重叠字符", fmtInt(a.cp_end - b.cp_start)]);
   }
   rows.forEach(([k, v]) => {
     const r = el("div", "row");
@@ -555,7 +559,14 @@ def write_report(
     doc_name: str | None = None,
     params: str | None = None,
 ) -> Path:
-    """Render and write the report to ``output``. Returns the output path."""
+    """Render and write the report to ``output``. Returns the output path.
+
+    The write is atomic: the HTML is first written to a sibling temporary
+    file, then renamed over ``output``. A crash or full disk mid-write
+    therefore leaves the previous report intact (or no file at all) instead
+    of a truncated half-page. The temp file lives in the same directory so
+    the rename never crosses a filesystem boundary.
+    """
     output = Path(output)
     html_str = render_report(
         document,
@@ -565,5 +576,13 @@ def write_report(
         params=params,
     )
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(html_str, encoding="utf-8")
+    tmp = output.with_name(f".{output.name}.tmp")
+    try:
+        tmp.write_text(html_str, encoding="utf-8")
+        os.replace(tmp, output)
+    except BaseException:
+        # Clean up the half-written temp file on any failure so a failed
+        # run does not litter the output directory.
+        tmp.unlink(missing_ok=True)
+        raise
     return output

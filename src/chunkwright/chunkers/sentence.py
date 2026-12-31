@@ -160,8 +160,12 @@ class SentenceChunker(BaseChunker):
                 # Walk back collecting units; stop at the set closest to
                 # `overlap`. Granularity is one unit, so the attainable
                 # value may land below or above the target.
+                #
+                # The next window starts at unit `k`, so the overlap is
+                # units[k..j] inclusive — unit j is in both windows. Seed
+                # the accumulator with unit j's length, not 0.
                 k = j
-                covered = 0
+                covered = units[j][1] - units[j][0]
                 best_k = j
                 best_diff = abs(covered - self.overlap)
                 while k - 1 > i:
@@ -180,22 +184,27 @@ class SentenceChunker(BaseChunker):
     def _atomic_units(self, text: str) -> list[tuple[int, int]]:
         """Return (start, end) spans of sentence-level units.
 
-        Sentences longer than the piece target are replaced by their
-        recursive sub-pieces so no unit is coarser than the overlap
-        granularity needs. The target is clamped to half of chunk_size so
-        that an oversized sentence is actually broken up (a target at or
-        above chunk_size would let it pass through whole and exceed the
-        limit).
+        A sentence that fits ``chunk_size`` is kept whole — that is the
+        granularity this strategy promises, and the outer window packs
+        units without ever splitting one. The overlap look-back therefore
+        moves in whole sentences and the realised overlap lands on the
+        sentence boundary nearest the target; that is the documented
+        trade-off of this strategy versus ``recursive``.
+
+        A sentence longer than ``chunk_size`` (a run with no full stop, a
+        long enumeration, OCR output) is cut with the recursive separator
+        ladder so its pieces fit the window. The ladder prefers clause
+        punctuation and spaces, so the cut lands on a linguistic boundary
+        whenever one exists and only falls to raw characters when the run
+        truly has none. The ladder's *piece* boundaries are used directly
+        rather than re-packing them into sub-chunks, which would put
+        packing breaks at arbitrary piece joins.
         """
-        cap = max(1, self.chunk_size // 2)
-        target = max(1, min(cap, self.overlap * 2 or self.chunk_size // 4, self.chunk_size))
         units: list[tuple[int, int]] = []
+        sub = RecursiveChunker(self.chunk_size, 0)
         for s, e in _sentence_offsets(text, split_sentences(text)):
-            if e - s <= target:
+            if e - s <= self.chunk_size:
                 units.append((s, e))
-            else:
-                # overlap=0 for the sub-split: only the piece boundaries are
-                # needed here, overlap is applied by the outer window.
-                sub = RecursiveChunker(target, 0).chunk(text[s:e], TokenCounter(prefer_exact=False))
-                units.extend((s + c.start, s + c.end) for c in sub.chunks)
+                continue
+            units.extend((s + ps, s + pe) for ps, pe in sub._split_pieces(text[s:e]))
         return units

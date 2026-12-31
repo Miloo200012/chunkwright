@@ -82,8 +82,14 @@ class RecursiveChunker(BaseChunker):
                 # total is closest to `overlap`. Granularity is one piece,
                 # so the attainable value may land below or above the
                 # target; the report shows the real overlap.
+                #
+                # The next window starts at piece `k`, so the overlap is
+                # pieces[k..j] *inclusive* — piece j itself is part of both
+                # windows. Start the accumulator with piece j's length, not
+                # 0, or the chosen overlap under-counts by exactly one
+                # piece (e.g. "30" believed, 69 realised).
                 k = j
-                covered = 0
+                covered = pieces[j][1] - pieces[j][0]
                 best_k = j
                 best_diff = abs(covered - self.overlap)
                 while k - 1 > i:
@@ -116,14 +122,23 @@ class RecursiveChunker(BaseChunker):
 
         Kept well below chunk_size so that overlap look-back can approach
         the requested value instead of jumping by whole paragraphs, and so
-        that an oversized sentence can actually be broken up. The target
-        is at most half of chunk_size and never exceeds chunk_size itself,
-        so a piece can never crowd out the window. (An earlier hard floor
-        of 32 made pieces *larger* than a small chunk_size, which silently
-        disabled overlap and let a single sentence exceed the limit.)
+        that an oversized sentence can actually be broken up.
+
+        The target equals ``overlap`` itself (not a multiple of it): the
+        look-back can only land on a whole number of pieces, so with pieces
+        up to N chars the best attainable overlap lies in [N/2, 3N/2].
+        Setting N = overlap keeps that band centred on the requested value;
+        the earlier ``overlap * 2`` put the floor at the target and made
+        every realised overlap 1.5–2x too large.
+
+        The target is additionally capped at half of chunk_size (so a
+        piece can never crowd out the window) and never exceeds
+        chunk_size itself. (An earlier hard floor of 32 made pieces
+        *larger* than a small chunk_size, which silently disabled overlap
+        and let a single sentence exceed the limit.)
         """
         cap = max(1, self.chunk_size // 2)
-        wanted = self.overlap * 2 or self.chunk_size // 4
+        wanted = self.overlap or self.chunk_size // 4
         return max(1, min(cap, wanted, self.chunk_size))
 
     def _recursive_split(self, text: str, sep_idx: int, offset: int) -> list[tuple[int, int]]:

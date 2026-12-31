@@ -33,11 +33,10 @@ def _char_token_cost(ch: str) -> float:
     # CJK Unified Ideographs + Extension A
     if 0x4E00 <= code <= 0x9FFF or 0x3400 <= code <= 0x4DBF:
         return 1.0
-    # CJK symbols and punctuation (。、《》【】) + bopomofo
+    # CJK symbols and punctuation (。、《》【】), bopomofo, Hiragana and
+    # Katakana — one contiguous block (the kana range 0x3040–0x30FF sits
+    # entirely inside it, so no separate branch is needed).
     if 0x3000 <= code <= 0x312F:
-        return 1.0
-    # Hiragana / Katakana
-    if 0x3040 <= code <= 0x30FF:
         return 1.0
     # Full-width forms (ＡＢＣ１２３，！)
     if 0xFF00 <= code <= 0xFFEF:

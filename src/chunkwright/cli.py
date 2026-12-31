@@ -112,6 +112,18 @@ def run(
         )
         raise typer.Exit(code=1)
 
+    # The report must never land on the input document itself. Without this
+    # check `chunkwright doc.md -r doc.md` reads the file, then overwrites
+    # it with HTML — the source is gone. Resolve both sides so `./doc.md`,
+    # `doc.md` and a symlink to it all compare equal; fall back to the
+    # plain path comparison when the report does not exist yet.
+    if report.exists() and report.resolve() == document.resolve():
+        console.print(
+            f"[red]--report 指向的是输入文档本身：{report}[/red]\n"
+            "[yellow]报告会覆盖源文件，请换一个输出路径。[/yellow]"
+        )
+        raise typer.Exit(code=1)
+
     counter = TokenCounter()
     labels = describe_strategies()
 
@@ -125,6 +137,7 @@ def run(
         raise typer.Exit(code=1) from exc
 
     params = f"chunk_size={chunk_size} overlap={overlap}"
+    report_existed = report.exists()
     try:
         write_report(text, results, report, labels=labels, doc_name=document.name, params=params)
     except (IsADirectoryError, PermissionError):
@@ -166,6 +179,8 @@ def run(
         )
     console.print(table)
     console.print(f"[green]报告已生成：[/green]{report}")
+    if report_existed:
+        console.print("[yellow]注意：该路径已有文件，已被本次报告覆盖。[/yellow]")
     if counter.method == "heuristic":
         install_cmd = escape('pip install "chunkwright[tiktoken]"')
         console.print(

@@ -28,7 +28,9 @@ from chunkwright.tokens import TokenCounter
 from chunkwright.types import Chunk, StrategyResult, build_chunk
 
 # Up to 3 leading spaces are allowed before the hashes (CommonMark).
-_ATX_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+\S.*$", re.MULTILINE)
+# `[ \t]+` rather than `\s+`: `\s` also matches a newline, so "#\n标题"
+# (a bare hash on one line) would wrongly be taken as a heading.
+_ATX_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+\S.*$", re.MULTILINE)
 _FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,}).*$", re.MULTILINE)
 
 
@@ -63,10 +65,10 @@ def _heading_level(m: re.Match) -> int:
 
 
 def _heading_line(text: str, m: re.Match) -> str:
-    """The heading line itself, without its trailing newline or CR."""
+    """The heading line itself, stripped of its line break, CR and trailing spaces."""
     end = text.find("\n", m.start())
     line = text[m.start() :] if end == -1 else text[m.start() : end]
-    return line.rstrip("\r")
+    return line.rstrip()
 
 
 class MarkdownChunker(BaseChunker):
